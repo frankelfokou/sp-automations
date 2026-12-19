@@ -1,0 +1,19 @@
+{
+  "id": "sp-automations",
+  "name": "Sp-Automations",
+  "version": "1.0.0",
+  "manifestVersion": 1,
+  "minSupVersion": "20.4.0",
+  "description": "Visual automations for Super Productivity: When/If/Then rules for tasks, projects, folders, tags, time, work context and counters.",
+  "author": "frankel",
+  "permissions": [],
+  "dataSharing": [],
+  "hooks": ["taskCreated","taskComplete","taskUpdate","taskDelete","currentTaskChange",
+            "finishDay","persistedDataChanged","action","anyTaskUpdate","projectListUpdate",
+            "workContextChange","dataChanged","dayChange"],
+  "iFrame": true,
+  "sidePanel": false,
+  "isSkipMenuEntry": false,
+  "icon": "icon.svg",
+  "i18n": { "languages": ["en"] }
+}
