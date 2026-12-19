@@ -430,6 +430,63 @@ function loadHost(opts = {}) {
   return ctx.SpA;
 }
 
+function uiFiles() {
+  const UI_DIR = path.join(ROOT, 'src/ui');
+  const out = [];
+  ['strings.js', 'presenter.js', 'api-client.js', 'router.js'].forEach((f) => {
+    if (fs.existsSync(path.join(UI_DIR, f))) out.push(f);
+  });
+  const viewsDir = path.join(UI_DIR, 'views');
+  if (fs.existsSync(viewsDir)) {
+    fs.readdirSync(viewsDir).filter((f) => f.endsWith('.js')).sort().forEach((f) => out.push('views/' + f));
+  }
+  return out;
+}
+
+function loadUi(opts = {}) {
+  const ctx = {
+    console: {
+      log: (...a) => (opts.logs || (opts.logs = [])).push(a.map(String).join(' ')),
+      error: (...a) => (opts.errors || (opts.errors = [])).push(a.map(String).join(' ')),
+      warn: (...a) => (opts.errors || (opts.errors = [])).push(a.map(String).join(' ')),
+    },
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    Date,
+    Math,
+    JSON,
+    Promise,
+    Set,
+    Map,
+    RegExp,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    Error,
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  ctx.document = opts.document || undefined;
+  ctx.PluginAPI = opts.PluginAPI || undefined;
+  ctx.parent = opts.parent || undefined;
+  ctx.addEventListener = opts.addEventListener || function () {};
+  ctx.removeEventListener = opts.removeEventListener || function () {};
+  ctx.postMessage = opts.postMessage || function () {};
+  ctx.location = opts.location || { hash: '' };
+  vm.createContext(ctx);
+  const files = opts.files || uiFiles();
+  for (const f of files) {
+    const code = fs.readFileSync(path.join(ROOT, 'src/ui', f), 'utf8');
+    if (code.indexOf('__CATALOG__') !== -1) throw new Error('catalog placeholder not replaced in presenter.js');
+    vm.runInContext(code, ctx, { filename: f });
+  }
+  return { UI: ctx.SpAUI, ctx };
+}
+
 function makeMemoryStorage() {
   const data = {};
   return {
@@ -454,5 +511,7 @@ module.exports = {
   createFakeIdb,
   FakePluginAPI,
   loadHost,
+  loadUi,
+  uiFiles,
   makeMemoryStorage,
 };

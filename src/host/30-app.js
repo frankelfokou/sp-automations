@@ -408,7 +408,22 @@
         return { ok: true, enabled: p.enabled, seen: actionLog.seen.slice() };
       },
       'folders:get': async function () {
+        await refreshFolders();
         return { ok: true, folders: folders.list(), status: folders.status() };
+      },
+      'templates:list': async function () {
+        return { ok: true, templates: SpA.templateLib.list() };
+      },
+      'templates:instantiate': async function (p) {
+        try {
+          var rule = SpA.templateLib.instantiate(p.templateId, {
+            folders: folders.get(),
+            now: now(),
+          });
+          return { ok: true, automation: U.clone(rule) };
+        } catch (e) {
+          return { ok: false, error: e && e.message ? e.message : String(e) };
+        }
       },
       'storage:export': async function () {
         return { ok: true, payload: storage.exportPayload() };

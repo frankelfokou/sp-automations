@@ -53,6 +53,8 @@
       },
     },
     'folders:get': { validate: function () { return null; } },
+    'templates:list': { validate: function () { return null; } },
+    'templates:instantiate': { validate: (p) => reqString(p, 'templateId') },
     'storage:export': { validate: function () { return null; } },
     'storage:import': {
       validate: function (p) {
