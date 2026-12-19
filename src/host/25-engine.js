@@ -53,6 +53,7 @@
           if (!overlap) continue;
         }
         echoes.splice(i, 1);
+        if (taskId) delete pendingDepth[taskId];
         return true;
       }
       return false;
@@ -274,8 +275,22 @@
       var depth = ev.depth;
       if (depth === undefined) depth = taskId && pendingDepth[taskId] ? pendingDepth[taskId] : 0;
       if (taskId && pendingDepth[taskId] > depth) depth = pendingDepth[taskId];
+      if (taskId) delete pendingDepth[taskId];
       if (depth > MAX_DEPTH) {
-        var depthRule = (getRules() || [])[0];
+        var depthRule = null;
+        var allRules = getRules() || [];
+        for (var di = 0; di < allRules.length; di++) {
+          var dr = allRules[di];
+          if (!dr || !dr.isEnabled) continue;
+          var drEntry = SpA.triggers.get(dr.trigger && dr.trigger.type);
+          if (!drEntry) continue;
+          try {
+            if (SpA.triggers.matches(dr.trigger, ev, { folders: folders && folders.get ? folders.get() : null })) { depthRule = dr; break; }
+          } catch (e) {
+            depthRule = null;
+          }
+        }
+        if (!depthRule) depthRule = allRules[0] || null;
         var depthEntry = {
           id: U.newId('h'),
           at: now,
@@ -461,6 +476,68 @@
         manualRun: true,
       };
       var start = nowFn();
+      var condCtx = {
+        event: event,
+        task: targetTask || null,
+        previous: null,
+        project: null,
+        folders: folders && folders.get ? folders.get() : null,
+        now: nowFn(),
+        todayStr: todayFn(),
+        workContext: getWorkContext ? getWorkContext() : null,
+        api: wrappedApi,
+        lookups: lookups,
+      };
+      var condRes = await SpA.conditions.evaluate(rule.conditions, condCtx);
+      if (!condRes.ok && condRes.error) {
+        updateMeta(rule, 'error', now);
+        onChange();
+        await addHistory({
+          id: U.newId('h'),
+          at: now,
+          automationId: rule.id,
+          automationName: rule.name,
+          trigger: rule.trigger.type,
+          mode: mode === 'dry' ? 'dry' : options.source === 'shortcut' ? 'shortcut' : 'manual',
+          outcome: 'error',
+          durationMs: nowFn() - start,
+          actions: [],
+          error: String(condRes.error),
+          taskId: targetTask ? targetTask.id : undefined,
+        });
+        return { ok: false, error: String(condRes.error) };
+      }
+      if (!condRes.ok) {
+        var nomatchMode = mode === 'dry' ? 'dry' : options.source === 'shortcut' ? 'shortcut' : 'manual';
+        var nomatchReason = 'Conditions did not match';
+        if (mode === 'dry') {
+          var metaNomatch = rule.meta || (rule.meta = S.defaultMeta(now));
+          metaNomatch.lastOutcome = 'nomatch';
+          metaNomatch.lastRunAt = now;
+        } else {
+          var m2 = rule.meta || (rule.meta = S.defaultMeta(now));
+          m2.lastRunAt = now;
+          m2.lastOutcome = 'nomatch';
+          m2.updatedAt = now;
+        }
+        onChange();
+        var nomatchEntry = {
+          id: U.newId('h'),
+          at: now,
+          automationId: rule.id,
+          automationName: rule.name,
+          trigger: rule.trigger.type,
+          mode: nomatchMode,
+          outcome: 'nomatch',
+          durationMs: nowFn() - start,
+          actions: [],
+          error: nomatchReason,
+          taskId: targetTask ? targetTask.id : undefined,
+          skipped: 'conditions',
+        };
+        await addHistory(nomatchEntry);
+        return { ok: true, outcome: 'nomatch', actions: [], historyId: nomatchEntry.id, skipped: 'conditions', reason: nomatchReason };
+      }
       if (mode === 'run') {
         var rate = rateLimitCheck(rule, now);
         if (rate.blocked) {

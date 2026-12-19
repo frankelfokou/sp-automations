@@ -90,11 +90,12 @@
         if (!U.isPlainObject(payload) && message.type !== 'storage:import') {
           throw new Error('Invalid payload for ' + message.type + ': must be an object');
         }
-        var err = def.validate(U.isPlainObject(payload) ? payload : { data: payload && payload.data });
+        var normalized = U.isPlainObject(payload) ? payload : { data: payload };
+        var err = def.validate(normalized);
         if (err) throw new Error('Invalid payload for ' + message.type + ': ' + err);
         var fn = handlers[message.type];
         if (typeof fn !== 'function') throw new Error('Command is not handled: ' + message.type);
-        return await fn(payload, message.type);
+        return await fn(normalized, message.type);
       },
     };
   }

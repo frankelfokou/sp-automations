@@ -40,10 +40,10 @@ sp-automations/
 ├── test/
 │   ├── run_tests.sh / run.js      single command; unit + static + e2e_node (exit ≠ 0 on failure)
 │   ├── harness.js                 FakePluginAPI, fake IndexedDB, fake storage, loadHost, loadUi
-│   ├── unit/*.test.js             11 unit areas (397 scenarios)
+│   ├── unit/*.test.js             11 unit areas (403 scenarios)
 │   ├── static.test.js             10 checks on the built dist
 │   ├── e2e_node/_helpers.js       fake DOM + bridge
-│   ├── e2e_node/lifecycle.test.js 25 lifecycle scenarios (hexaverse views + built bundle sandbox)
+│   ├── e2e_node/lifecycle.test.js 25 lifecycle scenarios (headless views + built bundle sandbox)
 │   └── e2e_real/
 │       ├── run-e2e.js             18 real steps + cleanup (requires running app, CDP 9222, sp-api)
 │       └── uninstall-old.js       removes legacy sp-lavoro-auto-tags, explicit confirmation only
@@ -104,7 +104,7 @@ flowchart LR
   U[onUnload] --> X[clear timer + unregister shortcuts]
 ```
 
-## Contrats de données
+## Data contract
 
 Rule schema v2 (stored in `rules` key as `{schemaVersion: 2, rules: [...]}`):
 
@@ -203,13 +203,14 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 - **Real E2E preconditions**: app open with `--remote-debugging-port=9222`, single page target, Community tab of Settings → Plugins open, Local REST API enabled on this machine, `sp-api` working; app closed or no REST → script exits 2 before touching anything.
 - **Real E2E cleanup**: test tasks are deleted; test counter `sp-automations-e2e` is reported (cannot be deleted through REST; remove in app if unwanted); user rules are not restored automatically beyond the script's own import steps.
 - **Old plugin stays installed** until `node test/e2e_real/uninstall-old.js` is run with `--yes` or confirmation and the `.e2e-passed` marker exists.
+- **Real E2E DOM automation traps** (learned while running it): the Community tab must be active before `sp-plugin-install.py` (script opens Settings → Plugins → Community first); plugin enable toggle is `li[data-plugin-id="sp-automations"] button[role="switch"]` (aria-checked), not the summary button; the Import/Export panel toggles, so check for a textarea before clicking; plugin iframe `body.innerText` includes the inline script source — read `#app`; REST returns `tagIds` (ids, not titles) and `simple-counters` values as a `countOnDay` map; browser download filename gets a ` (1)` suffix on repeats; target picker options load asynchronously after clicking Run now/Dry run (poll for the task option); dry-run zero-write comparison must not start tracking on the task.
 
 ## Tests and commands
 
 ```bash
 cd sp-automations
 ./build.sh                      # dist/plugin.js, dist/index.html, dist/sp-automations.zip
-./test/run_tests.sh             # 432 scenarios: 397 unit + 10 static + 25 e2e_node
+./test/run_tests.sh             # 438 scenarios: 403 unit + 10 static + 25 e2e_node
 ./test/run_tests.sh unit/engine # filter by file substring
 node test/e2e_real/run-e2e.js   # real app E2E (not part of the default suite)
 node test/e2e_real/uninstall-old.js --dry-run   # inspect legacy plugin presence
@@ -240,6 +241,7 @@ Static checks: flat ZIP; manifest id and no `tag/`; no external URLs; size budge
 
 ## Status and open items
 
-- Offline suite green: 432/432 scenarios (2026-12-19).
-- Real E2E (`run-e2e.js`) and legacy uninstall (`uninstall-old.js`) are written and syntax-checked but **not executed** in this environment: they require the running app with debugging port 9222, the Community tab open and the Local REST API enabled. Run `node test/e2e_real/run-e2e.js` when the app is available; only after all 18 steps pass run `node test/e2e_real/uninstall-old.js` with explicit confirmation.
+- Offline suite green: 438/438 scenarios (2026-12-19). Reviewer report in `REVIEW.md` (verdict: approved with changes; all 3 major findings fixed with regression tests).
+- Real E2E executed on 2026-12-19 against Super Productivity 20.4.0 (app open, CDP 9222, Local REST API): **18/18 steps passed**; marker `test/e2e_real/.e2e-passed` (gitignored). The script cleans up test tasks, rules, history and export files; the test counter `sp-automations-e2e` is created by the counter step and reset to 0 at cleanup (delete it in the app if unwanted).
+- Legacy uninstall (`uninstall-old.js`) is **not executed**: it needs the marker plus explicit confirmation (`--yes` or interactive). `sp-lavoro-autotag` is still installed.
 - Backlog F2: experimental flag-gated triggers (`action`-derived, `folder.changed`, `project.created/deleted`, `tag.created/updated`, `tasks.scan`), shortcut default assignment in-app, older `f2` items. F3: webhook (contract in plan Appendix M), nested condition groups, side-panel quick view.

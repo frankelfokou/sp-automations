@@ -55,8 +55,8 @@
             : t('diagnostics.foldersError') + (folders.error ? ': ' + folders.error : ''),
           folders.ok ? 'ok' : 'error',
         ),
-        folders.lastRefresh
-          ? el(doc, 'p', { className: 'spa-muted', text: t('diagnostics.lastRefresh') + ': ' + new Date(folders.lastRefresh).toISOString() })
+        (folders.lastSuccessAt || folders.at)
+          ? el(doc, 'p', { className: 'spa-muted', text: t('diagnostics.lastRefresh') + ': ' + new Date(folders.lastSuccessAt || folders.at).toISOString() })
           : null,
       ]);
       foldersList.forEach(function (f) {

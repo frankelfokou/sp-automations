@@ -460,4 +460,66 @@ module.exports = async function (t) {
     assert.equal(res.ok, true);
     assert.equal(e.api.calls.showSnack.length, 1);
   });
+
+  t.test('engine: pendingDepth is consumed so repeated genuine updates never hit the depth limit', async () => {
+    const rCreated = mkRule({ id: 'r_pend0001', actions: [{ type: 'task.addTags', params: { tagIds: ['lavoro'], createIfMissing: true } }] });
+    const rUpdated = mkRule({ id: 'r_pend0002', trigger: { type: 'task.updated', params: { fields: ['title'] } }, actions: [{ type: 'ui.snack', params: { message: 'changed' } }] });
+    const e = await env([rCreated, rUpdated], { tasks: [task()] });
+    await e.engine.ingestHook('taskCreated', { task: task() });
+    for (let i = 0; i < 8; i++) {
+      const runs = await e.engine.ingestHook('taskUpdate', {
+        task: task({ title: 'Renamed ' + i, tagIds: ['l_t'] }),
+        changes: { title: 'Renamed ' + i },
+      });
+      assert.equal(runs.length, 1, 'poll ' + i);
+      assert.equal(runs[0].outcome, 'ok', 'poll ' + i);
+    }
+    const h = e.history.list();
+    assert.equal(h.some((x) => /depth/i.test(x.error || '')), false);
+  });
+
+  t.test('engine: depth error is attributed to the matching rule, not the first rule', async () => {
+    const first = mkRule({ id: 'r_first001', name: 'First', trigger: { type: 'manual.run', params: {} } });
+    const second = mkRule({ id: 'r_second01', name: 'Second', trigger: { type: 'task.created', params: { scope: 'any' } } });
+    const e = await env([first, second]);
+    const res = await e.engine.processEvent({ kind: 'task.created', task: task(), depth: 6 });
+    assert.equal(res[0].skipped, 'depth');
+    const h = e.history.list()[0];
+    assert.equal(h.automationId, 'r_second01');
+    assert.equal(h.automationName, 'Second');
+  });
+
+  t.test('engine: manual run evaluates conditions and returns nomatch without executing actions', async () => {
+    const r = mkRule({
+      conditions: { combinator: 'all', items: [{ type: 'task.title', params: { match: 'contains', value: 'yes' }, negate: false }] },
+      actions: [{ type: 'ui.snack', params: { message: 'should not run' } }],
+    });
+    const e = await env([r], { tasks: [task({ id: 't1', title: 'no match' })] });
+    const res = await e.engine.runManual('r_rule0001', { mode: 'run', targetTask: task({ id: 't1', title: 'no match' }) });
+    assert.equal(res.ok, true);
+    assert.equal(res.outcome, 'nomatch');
+    assert.equal(res.skipped, 'conditions');
+    assert.match(res.reason, /Conditions did not match/);
+    assert.equal(e.api.calls.showSnack.length, 0);
+    const h = e.history.list()[0];
+    assert.equal(h.outcome, 'nomatch');
+    assert.equal(h.mode, 'manual');
+    assert.equal(e.doc.rules[0].meta.runCount, 0);
+    assert.equal(e.doc.rules[0].meta.lastOutcome, 'nomatch');
+  });
+
+  t.test('engine: manual dry run with failing conditions records dry nomatch, no writes', async () => {
+    const r = mkRule({
+      conditions: { combinator: 'any', items: [{ type: 'task.isDone', params: {}, negate: false }] },
+      actions: [{ type: 'task.addTags', params: { tagIds: ['lavoro'], createIfMissing: true } }],
+    });
+    const e = await env([r], { tasks: [task({ id: 't1', isDone: false })] });
+    const res = await e.engine.runManual('r_rule0001', { mode: 'dry', targetTask: task({ id: 't1', isDone: false }) });
+    assert.equal(res.ok, true);
+    assert.equal(res.outcome, 'nomatch');
+    assert.equal(e.api.calls.updateTask.length, 0);
+    const h = e.history.list()[0];
+    assert.equal(h.mode, 'dry');
+    assert.equal(h.outcome, 'nomatch');
+  });
 };

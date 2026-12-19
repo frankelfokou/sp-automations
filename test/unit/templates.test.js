@@ -85,4 +85,31 @@ module.exports = async function (t) {
     const r = T.render('{{task.dueDay}}', { task: { dueDay: 0 } });
     assert.equal(r.text, '0');
   });
+
+  t.test('templates: rule validation rejects unknown template variables and unbalanced braces', () => {
+    const SpA2 = loadHost();
+    const rule = SpA2.schema.newRule(1000, {
+      id: 'r_tpl00001',
+      name: 'Tpl check',
+      actions: [{ type: 'ui.snack', params: { message: 'Hello {{nope.value}}', snackType: 'SUCCESS' } }],
+    });
+    const bad = SpA2.validate.rule(rule, { triggers: SpA2.triggers, conditions: SpA2.conditions, actions: SpA2.actions });
+    assert.equal(bad.ok, false);
+    assert.ok(bad.errors.some((e) => /unknown template variable "nope.value"/.test(e)), bad.errors.join('; '));
+    const okRule = SpA2.schema.newRule(1000, {
+      id: 'r_tpl00002',
+      name: 'Tpl ok',
+      actions: [{ type: 'task.setTitle', params: { title: 'Done: {{task.title}}' } }],
+    });
+    const ok = SpA2.validate.rule(okRule, { triggers: SpA2.triggers, conditions: SpA2.conditions, actions: SpA2.actions });
+    assert.equal(ok.ok, true, ok.errors.join('; '));
+    const unbal = SpA2.schema.newRule(1000, {
+      id: 'r_tpl00003',
+      name: 'Tpl unbalanced',
+      actions: [{ type: 'ui.notify', params: { title: 'Hi {{task.title', body: '' } }],
+    });
+    const bad2 = SpA2.validate.rule(unbal, { triggers: SpA2.triggers, conditions: SpA2.conditions, actions: SpA2.actions });
+    assert.equal(bad2.ok, false);
+    assert.ok(bad2.errors.some((e) => /unbalanced template braces/.test(e)), bad2.errors.join('; '));
+  });
 };

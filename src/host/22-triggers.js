@@ -15,7 +15,7 @@
     'parentId',
     'any',
   ];
-  var PROJECT_CHANGE_FIELDS = ['title', 'isArchived', 'isEnableBacklog', 'isHiddenFromMenu'];
+  var PROJECT_CHANGE_FIELDS = ['title', 'isArchived', 'isEnableBacklog', 'isHiddenFromMenu', 'theme', 'advancedCfg'];
   var WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
   var WEEKDAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -647,6 +647,9 @@
     try {
       return !!entry.matches(trigger.params || {}, ev, ctx || {});
     } catch (e) {
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('[sp-automations] trigger matcher failed: ' + trigger.type, e && e.message ? e.message : e);
+      }
       return false;
     }
   }

@@ -109,6 +109,15 @@
     return out;
   }
 
+  var TEMPLATE_FIELDS = {
+    'task.setTitle': ['title'],
+    'task.setNotes': ['text'],
+    'task.create': ['title', 'notes'],
+    'ui.snack': ['message'],
+    'ui.notify': ['title', 'body'],
+    'ui.dialog': ['title', 'message'],
+  };
+
   var RULE_KEYS = ['id', 'name', 'isEnabled', 'trigger', 'conditions', 'actions', 'options', 'meta'];
   var TRIGGER_KEYS = ['type', 'params'];
   var CONDITION_KEYS = ['type', 'params', 'negate'];
@@ -153,6 +162,16 @@
       var extra = entry.customValidate(params);
       (extra || []).forEach(function (m) {
         errors.push(path + '.params: ' + m);
+      });
+    }
+    if (kind === 'action' && entry && SpA.templates && TEMPLATE_FIELDS[entry.id]) {
+      TEMPLATE_FIELDS[entry.id].forEach(function (field) {
+        if (params && typeof params[field] === 'string' && params[field].length) {
+          var tv = SpA.templates.validate(params[field]);
+          (tv.errors || []).forEach(function (m) {
+            err(errors, path + '.params.' + field, m);
+          });
+        }
       });
     }
     var out = { type: raw.type, params: params };

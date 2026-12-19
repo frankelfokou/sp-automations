@@ -348,4 +348,15 @@ module.exports = async function (t) {
     assert.equal(h.size(), 0);
     assert.equal(store.getItem('sp-automations:history'), '[]');
   });
+
+  t.test('storage: load keeps the same schedState object identity (scheduler reference stays valid)', async () => {
+    const { storage, api } = makeStorage({ 'sched-state': JSON.stringify({ lastRuns: { a: 1 } }) });
+    await storage.load(regs);
+    const ref = storage.getSchedState();
+    assert.deepEqual(plain(ref), { lastRuns: { a: 1 } });
+    api.synced['sched-state'] = JSON.stringify({ lastRuns: { b: 2 }, lastLogicalDay: '2026-12-20' });
+    await storage.load(regs);
+    assert.equal(storage.getSchedState(), ref, 'identity preserved');
+    assert.deepEqual(plain(ref), { lastRuns: { b: 2 }, lastLogicalDay: '2026-12-20' });
+  });
 };

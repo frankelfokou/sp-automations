@@ -263,10 +263,13 @@
       } else settings = S.defaultSettings();
       var rawSched = await api.loadSyncedData(K.sched);
       var parsedC = parseJsonSafe(rawSched, 'Scheduler state', errors);
-      if (parsedC.present && parsedC.value && U.isPlainObject(parsedC.value)) {
-        schedState = { lastRuns: U.isPlainObject(parsedC.value.lastRuns) ? parsedC.value.lastRuns : {} };
-        if (parsedC.value.lastLogicalDay) schedState.lastLogicalDay = parsedC.value.lastLogicalDay;
-      } else schedState = S.emptySchedState();
+      var nextSched = parsedC.present && parsedC.value && U.isPlainObject(parsedC.value)
+        ? { lastRuns: U.isPlainObject(parsedC.value.lastRuns) ? parsedC.value.lastRuns : {} }
+        : S.emptySchedState();
+      if (parsedC.present && parsedC.value && parsedC.value.lastLogicalDay) nextSched.lastLogicalDay = parsedC.value.lastLogicalDay;
+      // Mutate in place: the scheduler keeps a reference to this object.
+      Object.keys(schedState).forEach(function (k) { delete schedState[k]; });
+      Object.keys(nextSched).forEach(function (k) { schedState[k] = nextSched[k]; });
       var size = checkSize();
       if (size.ok === false) errors.push(size.error);
       return { doc: doc, settings: settings, schedState: schedState, errors: errors.slice(), warnings: warnings.slice(), corrupt: corrupt };

@@ -40,6 +40,17 @@
       this.state.warnings = (res && res.warnings) || [];
       this.state.corrupt = !!(res && res.corrupt);
       await UI.shared.loadLookups(ctx);
+      UI.state.dateCache = UI.state.dateCache || {};
+      for (var i = 0; i < this.state.automations.length; i++) {
+        var lr = this.state.automations[i].meta && this.state.automations[i].meta.lastRunAt;
+        if (lr && !UI.state.dateCache[lr]) {
+          try {
+            UI.state.dateCache[lr] = await UI.shared.fmtDate(ctx, lr);
+          } catch (e) {
+            UI.state.dateCache[lr] = new Date(lr).toISOString();
+          }
+        }
+      }
       if (this.state.corrupt) ctx.showError(UI.t('errors.corrupted'));
       else if (this.state.errors.length) ctx.showError(this.state.errors[0]);
       else ctx.clearError();
@@ -156,7 +167,7 @@
       var outcome = UI.shared.outcomeLabel(meta.lastOutcome || 'nomatch');
       var status = el(doc, 'div', { className: 'spa-card-status' }, [
         el(doc, 'span', { className: 'spa-badge spa-badge-' + (meta.lastOutcome || 'nomatch'), text: outcome }),
-        el(doc, 'span', { text: t('home.lastRun') + ': ' + (meta.lastRunAt ? new Date(meta.lastRunAt).toISOString() : t('home.never')) }),
+        el(doc, 'span', { text: t('home.lastRun') + ': ' + (meta.lastRunAt ? (UI.state.dateCache && UI.state.dateCache[meta.lastRunAt]) || new Date(meta.lastRunAt).toISOString() : t('home.never')) }),
         meta.errorCount ? el(doc, 'span', { className: 'spa-danger', text: t('home.lastError') + ' (' + meta.errorCount + ')' }) : null,
       ]);
 

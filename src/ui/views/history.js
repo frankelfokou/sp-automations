@@ -36,7 +36,9 @@
       this.render();
       // Polling only while the view is mounted; cleared on leave.
       this.poll = setInterval(function () {
-        if (self.alive) self.load().then(function () { if (self.alive) self.render(); }).catch(function () {});
+        if (self.alive) self.load().then(function () { if (self.alive) self.render(); }).catch(function (e) {
+          if (typeof console !== 'undefined' && console.error) console.error('[sp-automations] history poll failed', e);
+        });
       }, 10000);
       ctx.addCleanup(function () { self.stopPoll(); });
     },
@@ -60,6 +62,18 @@
       if (this.filter) payload.automationId = this.filter;
       var res = await this.ctx.client.sendCommand('history:get', payload);
       this.entries = (res && res.entries) || [];
+      UI.state.dateCache = UI.state.dateCache || {};
+      for (var i = 0; i < this.entries.length; i++) {
+        var at = this.entries[i].at;
+        if (at && !UI.state.dateCache[at]) {
+          try {
+            var f = await UI.shared.fmtDate(this.ctx, at);
+            UI.state.dateCache[at] = f;
+          } catch (e) {
+            UI.state.dateCache[at] = new Date(at).toISOString().replace('T', ' ').slice(0, 19);
+          }
+        }
+      }
     },
 
     render() {
@@ -108,7 +122,7 @@
       var head = el(doc, 'div', { className: 'spa-card-head' }, [
         el(doc, 'span', { className: 'spa-badge spa-badge-' + entry.outcome, text: outcome }),
         el(doc, 'strong', { text: entry.automationName || entry.automationId || '' }),
-        el(doc, 'span', { text: String(entry.at ? new Date(entry.at).toISOString().replace('T', ' ').slice(0, 19) : '') }),
+        el(doc, 'span', { text: (UI.state.dateCache && UI.state.dateCache[entry.at]) || String(entry.at ? new Date(entry.at).toISOString().replace('T', ' ').slice(0, 19) : '') }),
       ]);
       card.appendChild(head);
       var metaParts = [

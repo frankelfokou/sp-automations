@@ -67,7 +67,7 @@
           else rootEl.appendChild(existing);
         }
         UI.dom.clear(existing);
-        existing.appendChild(UI.dom.el(doc, 'span', { text: 'Problems detected: ' + message }));
+        existing.appendChild(UI.dom.el(doc, 'span', { text: UI.t('errors.bannerTitle') + ': ' + message }));
         if (views.diagnostics) {
           existing.appendChild(
             UI.dom.el(doc, 'button', {

@@ -28,6 +28,7 @@ const TEST_COUNTER = 'sp-automations-e2e';
 const TEST_PREFIX = 'SP-AUTO-E2E ';
 
 const results = [];
+const createdExports = [];
 function log(msg) { console.log('  ' + msg); }
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -146,21 +147,24 @@ function iframeEval(cdp, body) {
 }
 
 async function openGui(cdp) {
-  await cdp.evalJs(`location.hash = '#/plugins'`);
-  await sleep(1500);
-  const opened = await cdp.evalJs(`(() => {
-    const rows = [...document.querySelectorAll('li[data-plugin-id="${PLUGIN_ID}"], [data-plugin-id="${PLUGIN_ID}"]')];
-    const row = rows[0];
-    if (row) { const b = row.querySelector('button, a'); if (b) { b.click(); return 'row-button'; } }
-    const labels = [...document.querySelectorAll('button, a, span')].filter((e) => /Sp-Automations/.test((e.textContent || '').trim()));
-    if (labels.length) { labels[labels.length - 1].click(); return 'label-click'; }
+  // Auto menu entry registered by the host for iFrame plugins (manifest isSkipMenuEntry:false).
+  const entry = await cdp.evalJs(`(() => {
+    const nav = [...document.querySelectorAll('button.nav-link, a.nav-link, .nav-link')];
+    const item = nav.find((e) => /Sp-Automations/.test((e.textContent || '').trim()));
+    if (item) { item.click(); return 'menu-entry'; }
     return 'not-found';
   })()`);
+  await sleep(1200);
+  if (!(await cdp.evalJs(IFRAME_FIND))) {
+    // fallback: direct plugin route
+    await cdp.evalJs(`location.hash = '#/plugins/${PLUGIN_ID}/index'`);
+    await sleep(1200);
+  }
   for (let i = 0; i < 20; i++) {
-    if (await cdp.evalJs(IFRAME_FIND)) return opened;
+    if (await cdp.evalJs(IFRAME_FIND)) return entry;
     await sleep(500);
   }
-  throw new Error('plugin iframe did not appear (opened=' + opened + ')');
+  throw new Error('plugin iframe did not appear (entry=' + entry + ')');
 }
 
 async function waitIframe(cdp, jsPredicate, label, timeoutMs = 8000) {
@@ -204,18 +208,24 @@ async function iframeSetInput(cdp, ariaLabel, value) {
 }
 
 async function iframeText(cdp) {
-  return await iframeEval(cdp, `return doc.body.innerText;`);
+  return await iframeEval(cdp, `const appEl = doc.getElementById('app') || doc.body; return appEl.innerText;`);
 }
 
 async function iframeImport(cdp, payload) {
   await iframeNav(cdp, '#/home');
   const json = JSON.stringify(payload);
-  await iframeEval(cdp, `
-    const btn = [...doc.querySelectorAll('button')].find((b) => /Import \\/ Export/.test(b.textContent || ''));
-    if (btn) btn.click();
-    return true;
-  `);
-  await sleep(300);
+  let ready = false;
+  for (let i = 0; i < 4; i++) {
+    ready = await iframeEval(cdp, `return !!doc.querySelector('textarea');`);
+    if (ready) break;
+    await iframeEval(cdp, `
+      const btn = [...doc.querySelectorAll('button')].find((b) => (b.textContent || '').includes('Import / Export'));
+      if (btn) btn.click();
+      return !!btn;
+    `);
+    await sleep(400);
+  }
+  if (!ready) throw new Error('import panel did not open');
   const ok = await iframeEval(cdp, `
     const ta = doc.querySelector('textarea');
     if (!ta) return false;
@@ -226,7 +236,192 @@ async function iframeImport(cdp, payload) {
     return true;
   `);
   if (!ok) throw new Error('import textarea not found');
-  await sleep(800);
+  await sleep(900);
+}
+
+function tagTitles() {
+  const map = {};
+  for (const t of api('GET', '/tags') || []) map[t.id] = t.title;
+  return map;
+}
+
+function taskHasTag(task, title) {
+  const titles = tagTitles();
+  const ids = task.tagIds || task.tags || [];
+  return ids.some((t) => {
+    const id = typeof t === 'string' ? t : t.id;
+    const label = typeof t === 'string' ? titles[id] || id : t.title || t.id;
+    return String(label).toLowerCase() === title.toLowerCase();
+  });
+}
+
+async function historyRows(cdp) {
+  await iframeNav(cdp, '#/history');
+  await sleep(400);
+  return await iframeEval(cdp, `
+    return [...doc.querySelectorAll('.spa-history-row')].map((row) => row.innerText.replace(/\\s+/g, ' ').trim());
+  `) || [];
+}
+
+async function countHistoryRows(cdp, nameRe) {
+  const rows = await historyRows(cdp);
+  return rows.filter((r) => nameRe.test(r)).length;
+}
+
+function listExportFiles() {
+  const dir = path.join(process.env.HOME || '', 'Downloads');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter((f) => /^sp-automations-export-\d{4}-\d{2}-\d{2}( \(\d+\))?\.json$/.test(f))
+    .map((f) => {
+      const full = path.join(dir, f);
+      let st;
+      try { st = fs.statSync(full); } catch (e) { return null; }
+      return { file: full, name: f, mtimeMs: st.mtimeMs };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
+async function waitForNewExport(prevNewestMs, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const files = listExportFiles();
+    if (files.length && files[0].mtimeMs > prevNewestMs) {
+      const text = fs.readFileSync(files[0].file, 'utf8');
+      createdExports.push(files[0].file);
+      return { path: files[0].file, text, parsed: JSON.parse(text), mtimeMs: files[0].mtimeMs };
+    }
+    await sleep(400);
+  }
+  throw new Error('no new export file appeared in ~/Downloads');
+}
+
+async function triggerExport(cdp) {
+  await iframeNav(cdp, '#/home');
+  for (let i = 0; i < 6; i++) {
+    const visible = await iframeEval(cdp, `
+      return [...doc.querySelectorAll('button')].some((b) => (b.textContent || '').trim() === 'Export JSON file');
+    `);
+    if (visible) break;
+    await iframeEval(cdp, `
+      const btn = [...doc.querySelectorAll('button')].find((b) => (b.textContent || '').includes('Import / Export'));
+      if (btn) btn.click();
+      return !!btn;
+    `);
+    await sleep(400);
+  }
+  const before = listExportFiles();
+  const prevNewest = before.length ? before[0].mtimeMs : 0;
+  await iframeClick(cdp, 'Export JSON file');
+  return await waitForNewExport(prevNewest);
+}
+
+async function openRunBox(cdp, ruleName, modeLabel) {
+  const opened = await iframeEval(cdp, `
+    const cards = [...doc.querySelectorAll('article')];
+    const card = cards.find((c) => (c.innerText || '').includes(${JSON.stringify(ruleName)}));
+    if (!card) return 'no-card';
+    const btn = [...card.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === ${JSON.stringify(modeLabel)});
+    if (!btn) return 'no-button';
+    btn.click();
+    return 'clicked';
+  `);
+  if (opened !== 'clicked') throw new Error('could not click ' + modeLabel + ' on ' + ruleName + ' (' + opened + ')');
+}
+
+// Wait for the target option to appear, then choose it and execute.
+async function runWithTarget(cdp, ruleName, modeLabel, taskId, waitMs = 6000) {
+  await iframeNav(cdp, '#/home');
+  await openRunBox(cdp, ruleName, modeLabel);
+  const deadline = Date.now() + waitMs;
+  let hasTask = false;
+  let hasBox = false;
+  while (Date.now() < deadline) {
+    const state = await iframeEval(cdp, `
+      const boxes = [...doc.querySelectorAll('.spa-runbox')];
+      const box = boxes[boxes.length - 1];
+      if (!box) return { box: false, task: false };
+      const sel = box.querySelector('select');
+      const opts = sel ? [...sel.options].map((o) => o.value) : [];
+      return { box: true, task: opts.indexOf(${JSON.stringify(taskId)}) !== -1 };
+    `);
+    hasBox = !!(state && state.box);
+    hasTask = !!(state && state.task);
+    if (hasBox && hasTask) break;
+    await sleep(400);
+  }
+  if (!hasBox) throw new Error('target picker did not open for ' + ruleName);
+  if (!hasTask) {
+    // fallback: the task may not be in getTasks yet; use focused task when available
+    const canFocus = await iframeEval(cdp, `
+      const box = [...doc.querySelectorAll('.spa-runbox')].pop();
+      const sel = box && box.querySelector('select');
+      return !!sel && [...sel.options].some((o) => o.value === '__focused__');
+    `);
+    if (!canFocus) throw new Error('task option not found in picker: ' + taskId);
+  }
+  const res = await iframeEval(cdp, `
+    const box = [...doc.querySelectorAll('.spa-runbox')].pop();
+    const sel = box.querySelector('select');
+    const hasTask = [...sel.options].some((o) => o.value === ${JSON.stringify(taskId)});
+    sel.value = hasTask ? ${JSON.stringify(taskId)} : '__focused__';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    const btn = [...box.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === ${JSON.stringify(modeLabel)});
+    if (!btn) return 'no-run-button';
+    btn.click();
+    return sel.value;
+  `);
+  if (res === 'no-run-button') throw new Error('run button missing inside picker');
+  return res;
+}
+
+async function clearAllRules(cdp) {
+  await iframeNav(cdp, '#/home');
+  for (let i = 0; i < 40; i++) {
+    const has = await iframeEval(cdp, `return [...doc.querySelectorAll('article')].length > 0;`);
+    if (!has) return i;
+    const clicked = await iframeEval(cdp, `
+      const card = [...doc.querySelectorAll('article')][0];
+      const btn = card && [...card.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'Delete');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    `);
+    if (!clicked) return i;
+    await sleep(200);
+    const confirmed = await iframeEval(cdp, `
+      const confirm = [...doc.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'Confirm');
+      if (!confirm) return false;
+      confirm.click();
+      return true;
+    `);
+    if (!confirmed) return i;
+    await sleep(350);
+  }
+  return -1;
+}
+
+async function cleanupUi(cdp) {
+  try {
+    await iframeNav(cdp, '#/home');
+    await clearAllRules(cdp);
+  } catch (e) { /* plugin view may be closed after failure */ }
+  try {
+    await iframeNav(cdp, '#/history');
+    await iframeEval(cdp, `
+      const b = [...doc.querySelectorAll('button')].find((x) => (x.textContent || '').trim() === 'Clear history');
+      if (b) b.click();
+      return true;
+    `);
+    await sleep(250);
+    await iframeEval(cdp, `
+      const c = [...doc.querySelectorAll('button')].find((x) => (x.textContent || '').trim() === 'Confirm');
+      if (c) c.click();
+      return true;
+    `);
+    await sleep(300);
+  } catch (e) { /* ignore */ }
 }
 
 async function ensurePluginEnabled(cdp) {
@@ -276,6 +471,7 @@ async function step(n, name, fn) {
   const createdTasks = [];
   const preCounters = [];
   const preState = { tasks: [], projects: [], tags: [], counters: [] };
+  let preCounterToday = 0;
   let oldRulesBackup = null;
 
   try {
@@ -283,9 +479,34 @@ async function step(n, name, fn) {
     preState.projects = (api('GET', '/projects') || []).map((p) => p.id);
     preState.tags = (api('GET', '/tags') || []).map((t) => t.id);
     preState.counters = (api('GET', '/simple-counters') || []).map((c) => c.id);
+    try {
+      const preC = api('GET', '/simple-counters/' + TEST_COUNTER);
+      const todayKey = new Date().toISOString().slice(0, 10);
+      preCounterToday = preC && preC.countOnDay ? Number(preC.countOnDay[todayKey] || 0) : 0;
+    } catch (e) { preCounterToday = 0; }
 
     await step(1, 'install flat ZIP via sp-plugin-install.py', async () => {
       if (!fs.existsSync(ZIP)) throw new Error('run ./build.sh first (missing ' + ZIP + ')');
+      // Precondition: Settings -> Plugins -> Community tab with the .zip file input visible.
+      await cdp.evalJs(`location.hash = '#/config'`);
+      await sleep(1500);
+      await cdp.evalJs(`(() => {
+        const span = [...document.querySelectorAll('span,div,a,button')].find((e) => /^Plugins$/.test((e.textContent || '').trim()));
+        if (span) { const c = span.closest('a,button,[role=tab],li,div[tabindex]') || span.parentElement; if (c) c.click(); }
+        return true;
+      })()`);
+      await sleep(1500);
+      let hasInput = await cdp.evalJs(`!!document.querySelector('input[type=file][accept=".zip"]')`);
+      if (!hasInput) {
+        await cdp.evalJs(`(() => {
+          const t = [...document.querySelectorAll('.mat-mdc-tab, [role=tab], button')].find((e) => /^Community$/.test((e.textContent || '').trim()));
+          if (t) t.click();
+          return true;
+        })()`);
+        await sleep(1500);
+        hasInput = await cdp.evalJs(`!!document.querySelector('input[type=file][accept=".zip"]')`);
+      }
+      if (!hasInput) throw new Error('Community tab file input not visible');
       const r = spawnSync('python3', [CST.INSTALLER, ZIP, '--port', '9222'], { encoding: 'utf8', timeout: 180000 });
       if (r.status !== 0) throw new Error('installer exit ' + r.status + ': ' + String(r.stderr || r.stdout).slice(-400));
       const present = await ensurePluginEnabled(cdp);
@@ -297,14 +518,22 @@ async function step(n, name, fn) {
       const clicked = await cdp.evalJs(`(() => {
         const row = document.querySelector('li[data-plugin-id="${PLUGIN_ID}"]');
         if (!row) return 'no-row';
-        const cb = row.querySelector('input[type=checkbox], mat-slide-toggle, button');
-        if (!cb) return 'no-control';
-        if (cb.tagName === 'INPUT' && cb.checked) return 'already-on';
-        cb.click();
+        const sw = row.querySelector('button[role="switch"], mat-slide-toggle button');
+        if (!sw) return 'no-switch';
+        if (sw.getAttribute('aria-checked') === 'true') return 'already-on';
+        sw.click();
         return 'clicked';
       })()`);
-      const meta = await waitPluginMetadata(cdp);
-      if (!meta) throw new Error('pluginMetadata did not confirm sp-automations (toggle=' + clicked + ')');
+      let enabled = false;
+      for (let i = 0; i < 20; i++) {
+        enabled = await cdp.evalJs(`(() => {
+          const sw = document.querySelector('li[data-plugin-id="${PLUGIN_ID}"] button[role="switch"]');
+          return !!sw && sw.getAttribute('aria-checked') === 'true';
+        })()`);
+        if (enabled) break;
+        await sleep(500);
+      }
+      if (!enabled) throw new Error('plugin toggle did not become enabled (toggle=' + clicked + ')');
       return 'toggle=' + clicked;
     });
 
@@ -328,6 +557,8 @@ async function step(n, name, fn) {
     });
 
     await step(5, 'create automation from template "Tag tasks in the Lavoro folder"', async () => {
+      await iframeNav(cdp, '#/home');
+      await clearAllRules(cdp);
       await iframeNav(cdp, '#/templates');
       await iframeEval(cdp, `
         const cards = [...doc.querySelectorAll('article')];
@@ -362,8 +593,7 @@ async function step(n, name, fn) {
       let ok = false;
       while (Date.now() < deadline) {
         const task = api('GET', '/tasks/' + created.id);
-        const tags = (task.tags || task.tagIds || []).map((t) => (typeof t === 'string' ? t : t.title || t.id));
-        if (tags.some((t) => String(t).toLowerCase() === 'lavoro')) { ok = true; break; }
+        if (taskHasTag(task, 'lavoro')) { ok = true; break; }
         await sleep(400);
       }
       if (!ok) throw new Error('tag lavoro not applied within 5s');
@@ -382,14 +612,21 @@ async function step(n, name, fn) {
           meta: { createdAt: 1, updatedAt: 1, runCount: 0, lastRunAt: 0, lastOutcome: 'nomatch', errorCount: 0 },
         }],
       });
+      const before = await countHistoryRows(cdp, /E2E title snack/);
       const created = api('POST', '/tasks', { title: TEST_PREFIX + 'update ' + Date.now() });
       createdTasks.push(created.id);
       await sleep(800);
       api('PATCH', '/tasks/' + created.id, { title: TEST_PREFIX + 'update renamed ' + Date.now() });
-      await sleep(1500);
-      await iframeNav(cdp, '#/history');
-      const txt = await iframeText(cdp);
-      if (!/E2E title snack/.test(txt) || !/\bok\b/.test(txt)) throw new Error('history does not show ok run');
+      const deadline = Date.now() + 5000;
+      let rows = [];
+      while (Date.now() < deadline) {
+        rows = await historyRows(cdp);
+        if (rows.filter((r) => /E2E title snack/.test(r)).length > before) break;
+        await sleep(500);
+      }
+      const fresh = rows.filter((r) => /E2E title snack/.test(r));
+      if (fresh.length <= before) throw new Error('history did not record a new run');
+      if (!fresh.some((r) => /\bok\b/.test(r))) throw new Error('history does not show ok outcome');
       return 'history row ok';
     });
 
@@ -408,12 +645,17 @@ async function step(n, name, fn) {
           meta: { createdAt: 1, updatedAt: 1, runCount: 0, lastRunAt: 0, lastOutcome: 'nomatch', errorCount: 0 },
         }],
       });
+      const before = await countHistoryRows(cdp, /E2E any group/);
       const created = api('POST', '/tasks', { title: TEST_PREFIX + 'any ' + Date.now() });
       createdTasks.push(created.id);
-      await sleep(1200);
-      await iframeNav(cdp, '#/history');
-      const txt = await iframeText(cdp);
-      if (!/E2E any group/.test(txt)) throw new Error('any group did not run');
+      const deadline = Date.now() + 5000;
+      let now = before;
+      while (Date.now() < deadline) {
+        now = await countHistoryRows(cdp, /E2E any group/);
+        if (now > before) break;
+        await sleep(500);
+      }
+      if (now <= before) throw new Error('any group did not run');
       return 'ran';
     });
 
@@ -431,17 +673,27 @@ async function step(n, name, fn) {
           meta: { createdAt: 1, updatedAt: 1, runCount: 0, lastRunAt: 0, lastOutcome: 'nomatch', errorCount: 0 },
         }],
       });
+      const before = await countHistoryRows(cdp, /E2E negated/);
       const created = api('POST', '/tasks', { title: TEST_PREFIX + 'neg ' + Date.now() });
       createdTasks.push(created.id);
-      await sleep(1200);
-      await iframeNav(cdp, '#/history');
-      const txt = await iframeText(cdp);
-      if (/E2E negated/.test(txt)) throw new Error('negated rule ran');
+      await sleep(1800);
+      const after = await countHistoryRows(cdp, /E2E negated/);
+      if (after !== before) throw new Error('negated rule ran');
       return 'blocked';
     });
 
     await step(10, 'task.completed increments a counter by 1', async () => {
-      api('GET', '/simple-counters/' + TEST_COUNTER); // may 404: ignore
+      const readCounter = () => {
+        try {
+          const c = api('GET', '/simple-counters/' + TEST_COUNTER);
+          const byDay = c && c.countOnDay && typeof c.countOnDay === 'object' ? c.countOnDay : null;
+          if (byDay) return Object.keys(byDay).reduce((sum, k) => sum + Number(byDay[k] || 0), 0);
+          return Number((c && (c.value !== undefined ? c.value : 0)) || 0);
+        } catch (e) {
+          return 0;
+        }
+      };
+      const before = readCounter();
       await iframeImport(cdp, {
         schemaVersion: 2,
         rules: [{
@@ -457,14 +709,15 @@ async function step(n, name, fn) {
       createdTasks.push(created.id);
       await sleep(600);
       api('PATCH', '/tasks/' + created.id, { isDone: true });
-      await sleep(1500);
-      let val = null;
-      try {
-        const c = api('GET', '/simple-counters/' + TEST_COUNTER);
-        val = c && (c.countOnDay !== undefined ? c.countOnDay : c.value);
-      } catch (e) { val = null; }
-      if (val !== 1) throw new Error('counter value expected 1 got ' + JSON.stringify(val));
-      return 'counter=' + val;
+      const deadline = Date.now() + 6000;
+      let val = before;
+      while (Date.now() < deadline) {
+        val = readCounter();
+        if (val === before + 1) break;
+        await sleep(400);
+      }
+      if (val !== before + 1) throw new Error('counter expected ' + (before + 1) + ' got ' + val);
+      return 'counter ' + before + ' -> ' + val;
     });
 
     await step(11, 'Run now with target picker on selected task records mode=manual', async () => {
@@ -483,26 +736,8 @@ async function step(n, name, fn) {
       createdTasks.push(created.id);
       await sleep(600);
       api('POST', '/tasks/' + created.id + '/start');
-      await iframeNav(cdp, '#/home');
-      await iframeEval(cdp, `
-        const cards = [...doc.querySelectorAll('article')];
-        const card = cards.find((c) => /E2E manual mark/.test(c.innerText || ''));
-        const btn = card && [...card.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'Run now');
-        if (btn) btn.click();
-        return true;
-      `);
-      await sleep(800);
-      await iframeEval(cdp, `
-        const box = [...doc.querySelectorAll('.spa-runbox')].pop();
-        if (!box) return false;
-        const sel = box.querySelector('select');
-        sel.value = '__focused__';
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-        const btn = [...box.querySelectorAll('button')].find((b) => /Run now|Dry run/.test(b.textContent || ''));
-        if (btn) btn.click();
-        return true;
-      `);
-      await sleep(1500);
+      await runWithTarget(cdp, 'E2E manual mark', 'Run now', created.id);
+      await sleep(1800);
       const task = api('GET', '/tasks/' + created.id);
       if (!task.isDone) throw new Error('target task was not marked done');
       return 'task done via run now';
@@ -524,26 +759,8 @@ async function step(n, name, fn) {
       createdTasks.push(created.id);
       await sleep(600);
       const before = JSON.stringify(api('GET', '/tasks/' + created.id));
-      await iframeNav(cdp, '#/home');
-      await iframeEval(cdp, `
-        const cards = [...doc.querySelectorAll('article')];
-        const card = cards.find((c) => /E2E dry tag/.test(c.innerText || ''));
-        const btn = card && [...card.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'Dry run');
-        if (btn) btn.click();
-        return true;
-      `);
-      await sleep(800);
-      await iframeEval(cdp, `
-        const box = [...doc.querySelectorAll('.spa-runbox')].pop();
-        if (!box) return false;
-        const sel = box.querySelector('select');
-        sel.value = '__focused__';
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-        const btn = [...box.querySelectorAll('button')].find((b) => /Dry run/.test(b.textContent || ''));
-        if (btn) btn.click();
-        return true;
-      `);
-      await sleep(1200);
+      await runWithTarget(cdp, 'E2E dry tag', 'Dry run', created.id);
+      await sleep(1500);
       const after = JSON.stringify(api('GET', '/tasks/' + created.id));
       if (before !== after) throw new Error('dry run mutated the task');
       const txt = await iframeText(cdp);
@@ -566,61 +783,30 @@ async function step(n, name, fn) {
     });
 
     await step(14, 'export downloads JSON with schemaVersion 2', async () => {
-      await iframeNav(cdp, '#/home');
-      const result = await iframeEval(cdp, `
-        const btn = [...doc.querySelectorAll('button')].find((b) => /Import \\/ Export/.test(b.textContent || ''));
-        if (btn) btn.click();
-        return true;
-      `);
-      void result;
-      await sleep(400);
-      await iframeClick(cdp, 'Export JSON file');
-      await sleep(1200);
-      return 'export triggered (file saved by the app downloadFile)';
+      const exp = await triggerExport(cdp);
+      if (!exp.parsed || exp.parsed.schemaVersion !== 2) throw new Error('export schemaVersion is not 2');
+      if (!Array.isArray(exp.parsed.rules) || exp.parsed.rules.length === 0) throw new Error('export has no rules');
+      return 'file ' + path.basename(exp.path) + ' with ' + exp.parsed.rules.length + ' rule(s)';
     });
 
     await step(15, 'import the exported JSON into a clean state restores identical automations', async () => {
-      const exported = api('GET', '/projects'); // touch REST to confirm app still healthy
-      void exported;
-      // Capture current rules via the UI export file is on disk; to stay self-contained here,
-      // export the payload through the host command via UI and re-import the same object.
-      const rulesText = await iframeEval(cdp, `
-        return new Promise((resolve) => {
-          const messageId = 'e2e-export-' + Date.now();
-          const handler = (ev) => {
-            const d = ev.data;
-            if (d && d.messageId === messageId && d.type === 'PLUGIN_MESSAGE_RESPONSE') {
-              win.removeEventListener('message', handler);
-              resolve(JSON.stringify(d.result.payload));
-            }
-          };
-          win.addEventListener('message', handler);
-          win.parent.postMessage({ type: 'PLUGIN_MESSAGE', messageId, message: { type: 'storage:export', payload: {} } }, '*');
-        });
-      `);
-      if (!rulesText) throw new Error('export payload not available');
-      const payload = JSON.parse(rulesText);
-      const canonical = (p) => JSON.stringify(p.rules.map((r) => ({ id: r.id, name: r.name, trigger: r.trigger, conditions: r.conditions, actions: r.actions })).sort((a, b) => a.id.localeCompare(b.id)));
+      const exported = listExportFiles()[0];
+      if (!exported) throw new Error('no export file to re-import');
+      const payload = JSON.parse(fs.readFileSync(exported.file, 'utf8'));
+      const canonical = (p) =>
+        JSON.stringify(
+          (p.rules || [])
+            .map((r) => ({ id: r.id, name: r.name, isEnabled: r.isEnabled, trigger: r.trigger, conditions: r.conditions, actions: r.actions, options: r.options }))
+            .sort((a, b) => a.id.localeCompare(b.id)),
+        );
       const before = canonical(payload);
-      await iframeImport(cdp, { schemaVersion: 2, rules: [] });
-      await iframeImport(cdp, payload);
       await iframeNav(cdp, '#/home');
-      const afterPayload = JSON.parse(await iframeEval(cdp, `
-        return new Promise((resolve) => {
-          const messageId = 'e2e-export2-' + Date.now();
-          const handler = (ev) => {
-            const d = ev.data;
-            if (d && d.messageId === messageId && d.type === 'PLUGIN_MESSAGE_RESPONSE') {
-              win.removeEventListener('message', handler);
-              resolve(JSON.stringify(d.result.payload));
-            }
-          };
-          win.addEventListener('message', handler);
-          win.parent.postMessage({ type: 'PLUGIN_MESSAGE', messageId, message: { type: 'storage:export', payload: {} } }, '*');
-        });
-      `));
-      if (canonical(afterPayload) !== before) throw new Error('import roundtrip differs from export');
-      return 'identical after roundtrip';
+      await clearAllRules(cdp);
+      await iframeImport(cdp, payload);
+      const reexported = await triggerExport(cdp);
+      const after = canonical(reexported.parsed);
+      if (after !== before) throw new Error('import roundtrip differs from export');
+      return 'identical after roundtrip (' + reexported.parsed.rules.length + ' rules)';
     });
 
     await step(16, 'history shows outcome/duration rows and clears', async () => {
@@ -652,8 +838,7 @@ async function step(n, name, fn) {
       createdTasks.push(created.id);
       await sleep(1500);
       const task = api('GET', '/tasks/' + created.id);
-      const tags = (task.tags || task.tagIds || []).map((t) => (typeof t === 'string' ? t : t.title || t.id));
-      if (tags.some((t) => String(t).toLowerCase() === 'lavoro')) throw new Error('disabled automation applied a tag');
+      if (taskHasTag(task, 'lavoro')) throw new Error('disabled automation applied a tag');
       return 'no action';
     });
 
@@ -673,12 +858,12 @@ async function step(n, name, fn) {
           meta: { createdAt: 1, updatedAt: 1, runCount: 0, lastRunAt: 0, lastOutcome: 'nomatch', errorCount: 0 },
         }],
       });
+      const before = await countHistoryRows(cdp, /E2E daily/);
       const deadline = Date.now() + 3 * 60000;
       let fired = false;
       while (Date.now() < deadline) {
-        await iframeNav(cdp, '#/history');
-        const txt = await iframeText(cdp);
-        if (/E2E daily/.test(txt)) { fired = true; break; }
+        const now = await countHistoryRows(cdp, /E2E daily/);
+        if (now > before) { fired = true; break; }
         await sleep(5000);
       }
       if (!fired) throw new Error('daily automation did not fire within 3 minutes');
@@ -691,16 +876,30 @@ async function step(n, name, fn) {
     console.error('\nE2E stopped: ' + (e && e.message ? e.message : e));
     process.exitCode = 1;
   } finally {
-    // Cleanup: remove test tasks created by this script, restore counter if touched.
+    // Cleanup: remove test tasks and export artifacts created by this script.
+    for (const f of createdExports) {
+      try { fs.unlinkSync(f); } catch (e) { /* ignore */ }
+    }
     for (const id of createdTasks) {
       try { api('DELETE', '/tasks/' + id); } catch (e) { console.error('cleanup task failed ' + id + ': ' + e.message); }
     }
     try {
+      await cleanupUi(cdp);
+    } catch (e) { /* ignore */ }
+    try {
       const counters = api('GET', '/simple-counters') || [];
       if (counters.some((c) => c.id === TEST_COUNTER)) {
-        const before = preState.counters.includes(TEST_COUNTER);
-        if (before) log('counter ' + TEST_COUNTER + ' existed before run: value left at 1, review manually');
-        else log('test counter ' + TEST_COUNTER + ' created (value 1): remove it from the app if unwanted');
+        const beforeExists = preState.counters.includes(TEST_COUNTER);
+        if (!beforeExists) {
+          try {
+            api('PUT', '/simple-counters/' + TEST_COUNTER + '/value', { value: 0 });
+          } catch (e) { /* ignore */ }
+          log('test counter ' + TEST_COUNTER + ' was created by this run and reset to 0: delete it in the app if unwanted');
+        } else {
+          const today = new Date().toISOString().slice(0, 10);
+          try { api('PUT', '/simple-counters/' + TEST_COUNTER + '/value', { value: preCounterToday, date: today }); } catch (e) { /* ignore */ }
+          log('counter ' + TEST_COUNTER + ' restored to its pre-run value (' + preCounterToday + ')');
+        }
       }
     } catch (e) { /* ignore */ }
     cdp.close();
