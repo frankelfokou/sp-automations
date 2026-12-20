@@ -27,7 +27,7 @@ sp-automations/
 │   ├── 27-storage.js              keyed persistDataSynced batched (≥1200 ms), v1/v2 import, history
 │   ├── 28-messaging.js            command router + payload validation
 │   ├── 29-templates-lib.js        7 built-in templates (EN)
-│   └── 30-app.js                  wiring: onReady, hooks, shortcuts, header button, commands, teardown
+│   └── 30-app.js                  wiring: onReady, hooks, shortcuts, commands, teardown (menu entry is host-automatic; no header button)
 ├── src/ui/                        inlined into dist/index.html
 │   ├── index.template.html        shell with /*__CSS__*/ and /*__JS__*/ placeholders
 │   ├── ui.css                     styles on app CSS vars, light/dark, responsive
@@ -165,7 +165,7 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 | File | Responsibility (single) |
 | --- | --- |
 | `src/host/25-engine.js` | rule matching pipeline, guards, history, manual run; the only orchestrator of host execution |
-| `src/host/30-app.js` | plugin wiring and command handlers; the only layer touching PluginAPI lifecycle |
+| `src/host/30-app.js` | plugin wiring and command handlers; the only layer touching PluginAPI lifecycle (no header button; menu entry auto) |
 | `src/host/27-storage.js` | persistence batching, validation on load, import/export, history store |
 | `src/host/24-actions.js` | action registry + per-action execute/preview/describe |
 | `src/host/22-triggers.js`, `23-conditions.js` | registries, matchers, `describe` (EN phrases) |
@@ -176,6 +176,7 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 ## Decisions
 
 | Decision | Motivation | Alternative discarded |
+| No header button: the plugin is opened from the automatic app menu entry only | one click target, no duplicate icon in the header toolbar (header is for frequent actions and counters) | header button (`registerHeaderButton` with `auto_awesome`) removed on 2026-12-20 |
 | --- | --- | --- |
 | Host-side engine + iframe GUI via `PLUGIN_MESSAGE` | hooks/timers/downloads/shortcuts only in host; iframe only renders and sends commands | running engine in iframe (no access to host hooks, downloadFile, shortcuts) |
 | UI catalog mirrored in `presenter.js` as pure data | iframe cannot import host modules; tests compare it entry by entry against host registries | shipping host registries to the iframe (bundles validation/actions, duplication anyway) |

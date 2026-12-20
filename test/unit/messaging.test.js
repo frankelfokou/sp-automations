@@ -95,7 +95,7 @@ module.exports = async function (t) {
     };
   }
 
-  t.test('app: startup registers hooks, header button, message handler, onReady/onUnload', async () => {
+  t.test('app: startup registers hooks, message handler, onReady/onUnload and no header button', async () => {
     const b = bootApp();
     assert.ok(b.api.hooks.taskCreated && b.api.hooks.taskCreated.length === 1);
     assert.ok(b.api.hooks.taskUpdate);
@@ -108,8 +108,7 @@ module.exports = async function (t) {
     assert.ok(b.api.hooks.finishDay);
     assert.ok(b.api.hooks.persistedDataChanged);
     assert.ok(b.api.hooks.dataChanged);
-    assert.equal(b.api.calls.headerButtons.length, 1);
-    assert.equal(b.api.calls.headerButtons[0].label, 'Sp-Automations');
+    assert.equal(b.api.calls.headerButtons.length, 0);
     assert.equal(typeof b.api.messageHandler, 'function');
     assert.equal(typeof b.api.ready, 'function');
     assert.equal(typeof b.api.unload, 'function');

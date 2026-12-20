@@ -245,16 +245,6 @@
       debounce('dataChanged', 500, function () { return refreshFolders(); });
     });
 
-    if (typeof api.registerHeaderButton === 'function') {
-      api.registerHeaderButton({
-        label: 'Sp-Automations',
-        icon: 'auto_awesome',
-        onClick: function () {
-          if (typeof api.showIndexHtmlAsView === 'function') api.showIndexHtmlAsView();
-        },
-      });
-    }
-
     // --- Command handlers ---
     function findRule(id) {
       return (storage.getDoc().rules || []).find(function (r) { return r.id === id; });

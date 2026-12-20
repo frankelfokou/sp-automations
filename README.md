@@ -26,11 +26,11 @@ Visual automations for Super Productivity (app >= 20.4.0): define **When → If 
    python3 ~/.agents/skills/superproductivity/sp-plugin-install.py dist/sp-automations.zip
    ```
 
-4. Enable the plugin with the toggle on the **Sp-Automations** row. A **Sp-Automations** entry appears in the app menu (automatic full view) and as a header button.
+4. Enable the plugin with the toggle on the **Sp-Automations** row. A **Sp-Automations** entry appears in the app menu (automatic full view).
 
 ## First steps
 
-1. Open **Sp-Automations** from the menu or header button.
+1. Open **Sp-Automations** from the app menu.
 2. Click **New automation** (or **Templates** to start from a ready-made rule).
 3. Fill the three sections:
    - **When** — choose the trigger (e.g. *Task created in folder "Lavoro"*).

@@ -417,7 +417,7 @@ async function clearAllRules(cdp) {
   return -1;
 }
 
-async function cleanupUi(cdp) {
+async function cleanupUi(cdp, createdCounter) {
   try {
     await iframeNav(cdp, '#/home');
     await clearAllRules(cdp);
@@ -437,6 +437,26 @@ async function cleanupUi(cdp) {
     `);
     await sleep(300);
   } catch (e) { /* ignore */ }
+  if (createdCounter) {
+    try {
+      await cdp.evalJs(`(async () => {
+        const frames = [...document.querySelectorAll('iframe')];
+        for (const f of frames) {
+          try {
+            const d = f.contentDocument;
+            if (d && d.getElementById && d.getElementById('app') && !d.querySelector('app-root')) {
+              const api = f.contentWindow.PluginAPI;
+              if (api && typeof api.deleteCounter === 'function') {
+                await api.deleteCounter(${JSON.stringify(TEST_COUNTER)});
+                return true;
+              }
+            }
+          } catch (e) {}
+        }
+        return false;
+      })()`);
+    } catch (e) { /* fallback below */ }
+  }
 }
 
 async function ensurePluginEnabled(cdp) {
@@ -561,12 +581,14 @@ async function step(n, name, fn) {
       return 'toggle=' + clicked + ', app reloaded';
     });
 
-    await step(3, 'auto menu entry + header button open the full-view GUI in English', async () => {
+    await step(3, 'auto menu entry opens the full-view GUI in English; no header button', async () => {
       await openGui(cdp);
       await waitIframe(cdp, `/Sp-Automations/.test(appText) && /Automations.*Templates.*History.*Diagnostics/s.test(appText)`, 'English GUI shell');
       const txt = await iframeText(cdp);
       if (/\b(Quando|Allora|regola|cartella|progetto)\b/i.test(txt)) throw new Error('Italian strings in GUI');
-      return 'header + EN nav visible';
+      const headerBtns = await cdp.evalJs(`[...document.querySelectorAll('plugin-header-btns button')].filter((b) => { const ic = b.querySelector('mat-icon'); return ic && (ic.textContent || '').trim() === 'auto_awesome'; }).length`);
+      if (headerBtns !== 0) throw new Error('plugin header button still registered');
+      return 'menu entry + EN nav visible, no header button';
     });
 
     await step(4, 'initial diagnostics: folders read, tags read, no error banner', async () => {
@@ -931,8 +953,9 @@ async function step(n, name, fn) {
     for (const id of createdTasks) {
       try { api('DELETE', '/tasks/' + id); } catch (e) { console.error('cleanup task failed ' + id + ': ' + e.message); }
     }
+    const createdCounter = !preState.counters.includes(TEST_COUNTER);
     try {
-      await cleanupUi(cdp);
+      await cleanupUi(cdp, createdCounter);
     } catch (e) { /* ignore */ }
     try {
       const counters = api('GET', '/simple-counters') || [];
