@@ -42,6 +42,9 @@ body {
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid transparent;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
 }
 .spa-nav-link:hover, .spa-nav-link:focus-visible { border-color: var(--spa-border); outline: none; }
 .spa-nav-link.is-active { background: var(--spa-accent); color: #fff; }

@@ -77,6 +77,15 @@ async function makeEnv(opts = {}) {
         );
     },
   };
+  if (opts.throwingLocation) {
+    Object.defineProperty(dom.window, 'location', {
+      configurable: true,
+      value: {
+        get hash() { throw new Error('location.hash read is forbidden in the plugin UI'); },
+        set hash(v) { throw new Error('location.hash write is forbidden in the plugin UI'); },
+      },
+    });
+  }
   const router = UI.router.create({ win: dom.window, doc: dom.doc, client, root, views: UI.views });
   router.start();
   await settle();
@@ -92,7 +101,7 @@ async function makeEnv(opts = {}) {
     client,
     text: () => H.textOf(root),
     async nav(hash) {
-      dom.window.location.hash = hash;
+      router.navigate(hash);
       await settle();
     },
     async fireHook(hook, payload) {
@@ -123,7 +132,7 @@ async function makeEnv(opts = {}) {
 
 const savedWith = (rules, extra) => ({ ...(extra || {}), rules: JSON.stringify({ schemaVersion: 2, rules }) });
 
-module.exports = async function (t) {
+const suite = async function (t) {
   t.test('e2e 1: boot renders home shell and empty state', async () => {
     const e = await makeEnv();
     try {
@@ -350,7 +359,8 @@ module.exports = async function (t) {
       assert.ok(e.text().includes('mark task done'));
       H.click(H.findButton(e.root, 'Save'));
       await settle();
-      assert.equal(e.dom.window.location.hash, '#/home');
+      assert.equal(e.router.current().name, 'home');
+      assert.equal(e.router.current().params.id, null);
       const rules = JSON.parse(e.api.synced.rules).rules;
       assert.equal(rules.length, 1);
       assert.equal(rules[0].name, 'My rule');
@@ -483,7 +493,9 @@ module.exports = async function (t) {
       assert.ok(e.text().includes('Tag tasks in the Lavoro folder'));
       H.click(H.findButton(e.root, 'Use template'));
       await settle();
-      assert.equal(e.dom.window.location.hash, '#/builder/new?template=tag-lavoro-folder');
+      assert.equal(e.router.current().name, 'builder');
+      assert.equal(e.router.current().params.id, 'new');
+      assert.equal(e.router.current().params.query.template, 'tag-lavoro-folder');
       assert.ok(e.text().includes('a task is created in folder "Lavoro"'));
     } finally {
       await e.destroy();
@@ -630,3 +642,6 @@ module.exports = async function (t) {
     assert.equal(api.calls.unregisteredShortcuts.length, 0);
   });
 };
+
+module.exports = suite;
+module.exports.makeEnv = makeEnv;

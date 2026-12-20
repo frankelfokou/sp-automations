@@ -118,12 +118,14 @@ async function connectCdp() {
 }
 
 // ---------- iframe UI helpers (same-origin iframe; DOM only, no window.ea) ----------
+// Strict plugin iframe finder: our srcdoc document has #app and never an <app-root>.
+// A navigated iframe (app loaded inside the plugin page) has app-root and no #app.
 const IFRAME_FIND = `(() => {
   const frames = [...document.querySelectorAll('iframe')];
   for (const f of frames) {
     try {
       const d = f.contentDocument;
-      if (d && d.body && /Sp-Automations/.test(d.body.innerText || '')) return true;
+      if (d && d.getElementById && d.getElementById('app') && !d.querySelector('app-root')) return true;
     } catch (e) {}
   }
   return false;
@@ -135,8 +137,9 @@ function iframeEval(cdp, body) {
     for (const f of frames) {
       try {
         const d = f.contentDocument;
-        if (d && d.body && /Sp-Automations/.test(d.body.innerText || '')) {
+        if (d && d.getElementById && d.getElementById('app') && !d.querySelector('app-root')) {
           const doc = d; const win = f.contentWindow;
+          const appText = (doc.getElementById('app') || doc.body).innerText;
           ${body}
         }
       } catch (e) {}
@@ -189,8 +192,20 @@ async function iframeClick(cdp, label, selectorHint) {
   await sleep(300);
 }
 
+const NAV_LABELS = { home: 'Automations', templates: 'Templates', history: 'History', diagnostics: 'Diagnostics' };
+
+// Navigation goes through the UI nav buttons; the iframe document is never navigated.
 async function iframeNav(cdp, hash) {
-  await iframeEval(cdp, `win.location.hash = ${JSON.stringify(hash)}; return true;`);
+  const route = String(hash || '').replace(/^#\/?/, '').replace(/\/$/, '');
+  const label = NAV_LABELS[route];
+  if (!label) throw new Error('iframeNav: unsupported route ' + hash + ' (only top-level nav buttons exist)');
+  const ok = await iframeEval(cdp, `
+    const btn = [...doc.querySelectorAll('button.spa-nav-link')].find((b) => (b.textContent || '').trim() === ${JSON.stringify(label)});
+    if (!btn) return false;
+    btn.click();
+    return true;
+  `);
+  if (!ok) throw new Error('iframeNav: nav button not found: ' + label);
   await sleep(600);
 }
 
@@ -534,12 +549,21 @@ async function step(n, name, fn) {
         await sleep(500);
       }
       if (!enabled) throw new Error('plugin toggle did not become enabled (toggle=' + clicked + ')');
-      return 'toggle=' + clicked;
+      // Reload the app so the just-installed bundle is what runs in the iframe.
+      await cdp.send('Page.enable', {});
+      await cdp.send('Page.reload', {});
+      await sleep(3000);
+      for (let i = 0; i < 20; i++) {
+        const ready = await cdp.evalJs(`document.readyState === 'complete' && !!document.querySelector('.nav-link')`);
+        if (ready) break;
+        await sleep(500);
+      }
+      return 'toggle=' + clicked + ', app reloaded';
     });
 
     await step(3, 'auto menu entry + header button open the full-view GUI in English', async () => {
       await openGui(cdp);
-      await waitIframe(cdp, `/Sp-Automations/.test(doc.body.innerText) && /Automations.*Templates.*History.*Diagnostics/s.test(doc.body.innerText)`, 'English GUI shell');
+      await waitIframe(cdp, `/Sp-Automations/.test(appText) && /Automations.*Templates.*History.*Diagnostics/s.test(appText)`, 'English GUI shell');
       const txt = await iframeText(cdp);
       if (/\b(Quando|Allora|regola|cartella|progetto)\b/i.test(txt)) throw new Error('Italian strings in GUI');
       return 'header + EN nav visible';
@@ -547,11 +571,11 @@ async function step(n, name, fn) {
 
     await step(4, 'initial diagnostics: folders read, tags read, no error banner', async () => {
       await iframeNav(cdp, '#/diagnostics');
-      await waitIframe(cdp, `/Folders loaded/.test(doc.body.innerText)`, 'diagnostics folders loaded');
+      await waitIframe(cdp, `/Folders loaded/.test(appText)`, 'diagnostics folders loaded');
       const txt = await iframeText(cdp);
       if (/Folders unavailable/.test(txt)) throw new Error('folders unavailable');
       if (!/No errors/.test(txt)) throw new Error('storage errors reported');
-      const n = await iframeEval(cdp, `const m = doc.body.innerText.match(/(\\d+) folder node/); return m ? Number(m[1]) : 0;`);
+      const n = await iframeEval(cdp, `const m = appText.match(/(\\d+) folder node/); return m ? Number(m[1]) : 0;`);
       if (!n) throw new Error('zero folder nodes');
       return n + ' folder nodes';
     });
@@ -569,13 +593,13 @@ async function step(n, name, fn) {
       `);
       await sleep(700);
       await iframeClick(cdp, 'Save');
-      await waitIframe(cdp, `/Tag tasks in the Lavoro folder/.test(doc.body.innerText) && /a task is created in folder "Lavoro"/.test(doc.body.innerText)`, 'template automation in home');
+      await waitIframe(cdp, `/Tag tasks in the Lavoro folder/.test(appText) && /a task is created in folder "Lavoro"/.test(appText)`, 'template automation in home');
       return 'rule visible with EN sentence';
     });
 
     await step(6, 'real trigger: task created in a subproject of Lavoro gets the lavoro tag within 5 s', async () => {
       const projectId = await iframeEval(cdp, `
-        const text = doc.body.innerText;
+        const text = appText;
         const m = text.match(/[^\\n]*—\\s+(p_[A-Za-z0-9]+)/);
         return m ? m[1] : null;
       `);
@@ -870,8 +894,32 @@ async function step(n, name, fn) {
       return 'fired at ' + hh + ':' + mm;
     });
 
-    fs.writeFileSync(PASS_MARKER, new Date().toISOString() + '\n', 'utf8');
-    console.log('\nAll 18 real E2E steps passed. Marker written: ' + PASS_MARKER);
+    await step(19, 'plugin iframe stays isolated on about:srcdoc (no nested app, single sidebar)', async () => {
+      await iframeNav(cdp, '#/home');
+      const info = await iframeEval(cdp, `
+        return {
+          url: doc.URL,
+          title: doc.title,
+          hasApp: !!doc.getElementById('app'),
+          appRoot: !!doc.querySelector('app-root'),
+          nestedPluginIframe: !!doc.querySelector('iframe[data-plugin-id]'),
+          navButtons: doc.querySelectorAll('button.spa-nav-link').length,
+        };
+      `);
+      if (!info) throw new Error('plugin iframe not found');
+      const sidebars = await cdp.evalJs(`document.querySelectorAll('nav.nav-sidenav').length`);
+      if (!/^about:srcdoc/.test(String(info.url))) throw new Error('iframe URL is not about:srcdoc: ' + info.url);
+      if (info.title !== 'Sp-Automations') throw new Error('iframe title unexpected: ' + info.title);
+      if (!info.hasApp) throw new Error('iframe has no #app root');
+      if (info.appRoot) throw new Error('iframe contains the app (app-root)');
+      if (info.nestedPluginIframe) throw new Error('iframe contains a nested plugin iframe');
+      if (info.navButtons !== 4) throw new Error('expected 4 nav buttons, got ' + info.navButtons);
+      if (sidebars !== 1) throw new Error('expected 1 app sidebar, got ' + sidebars);
+      return 'about:srcdoc, title Sp-Automations, 4 nav buttons, 1 sidebar';
+    });
+
+    fs.writeFileSync(PASS_MARKER, new Date().toISOString() + '\\n', 'utf8');
+    console.log('\\nAll 19 real E2E steps passed. Marker written: ' + PASS_MARKER);
   } catch (e) {
     console.error('\nE2E stopped: ' + (e && e.message ? e.message : e));
     process.exitCode = 1;

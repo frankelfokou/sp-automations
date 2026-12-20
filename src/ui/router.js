@@ -38,13 +38,17 @@
     var hookBound = false;
     var refreshTimer = null;
 
+    var lastTarget = null;
+
     var ctx = {
       doc: doc,
       client: client,
       navigate: function (hash) {
-        var target = hash.charAt(0) === '#' ? hash : '#/' + hash.replace(/^\//, '');
-        if (win && win.location) win.location.hash = target;
-        else render();
+        var target = String(hash || '');
+        target = target.charAt(0) === '#' ? target : '#/' + target.replace(/^\//, '');
+        if (target === lastTarget) return;
+        lastTarget = target;
+        applyRoute(parseHash(target));
       },
       addCleanup: function (fn) {
         if (typeof fn === 'function') cleanups.push(fn);
@@ -106,12 +110,15 @@
       ROUTES.forEach(function (name) {
         if (name === 'builder') return;
         var label = labels[name] || name;
+        var isActive = !!(current && current.name === name);
         nav.appendChild(
-          UI.dom.el(doc, 'a', {
-            href: '#/' + name,
-            className: 'spa-nav-link' + (current && current.name === name ? ' is-active' : ''),
+          UI.dom.el(doc, 'button', {
+            type: 'button',
+            className: 'spa-nav-link' + (isActive ? ' is-active' : ''),
             text: label,
             'data-route': name,
+            'aria-current': isActive ? 'page' : null,
+            onClick: function () { ctx.navigate(name); },
           }),
         );
       });
@@ -134,10 +141,8 @@
       });
     }
 
-    function render() {
+    function applyRoute(route) {
       if (!running || !rootEl || !doc) return;
-      var hash = win && win.location ? win.location.hash : '';
-      var route = parseHash(hash || '#/home');
       if (current && current.view && typeof current.view.leave === 'function') {
         try {
           current.view.leave();
@@ -170,20 +175,13 @@
       }
     }
 
-    function onHashChange() {
-      render();
-    }
-
     return {
       start: function () {
         if (running) return;
         running = true;
         ensureHook();
-        if (win && win.addEventListener) win.addEventListener('hashchange', onHashChange);
-        globalCleanups.push(function () {
-          if (win && win.removeEventListener) win.removeEventListener('hashchange', onHashChange);
-        });
-        render();
+        lastTarget = '#/home';
+        applyRoute({ name: 'home', params: { id: null, query: {} } });
       },
       stop: function () {
         running = false;

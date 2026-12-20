@@ -34,7 +34,7 @@ sp-automations/
 │   ├── strings.js                 single English string table (flat dictionary + UI.t)
 │   ├── presenter.js               pure: catalog mirror, When/If/Then sentences, draft validation
 │   ├── api-client.js              PLUGIN_MESSAGE client + PluginAPI whitelist + DOM helper (textContent only)
-│   ├── router.js                  hash router (5 routes), view lifecycle, dataChanged debounce, banner
+│   ├── router.js                  internal router (5 routes, no URL/location), view lifecycle, dataChanged debounce, banner
 │   ├── main.js                    bootstraps client + router on DOM ready
 │   └── views/                     _shared.js, home.js, builder.js, templates.js, history.js, diagnostics.js
 ├── test/
@@ -44,8 +44,9 @@ sp-automations/
 │   ├── static.test.js             10 checks on the built dist
 │   ├── e2e_node/_helpers.js       fake DOM + bridge
 │   ├── e2e_node/lifecycle.test.js 25 lifecycle scenarios (headless views + built bundle sandbox)
+│   ├── e2e_node/router-nav.test.js 4 routing regression scenarios (no location, buttons, no-op)
 │   └── e2e_real/
-│       ├── run-e2e.js             18 real steps + cleanup (requires running app, CDP 9222, sp-api)
+│       ├── run-e2e.js             19 real steps + cleanup (requires running app, CDP 9222, sp-api)
 │       └── uninstall-old.js       removes legacy sp-lavoro-auto-tags, explicit confirmation only
 └── dist/                          generated (gitignored): plugin.js, index.html, sp-automations.zip
 ```
@@ -157,7 +158,7 @@ Message protocol (iframe → host, `PLUGIN_MESSAGE` with `messageId`; replies `P
 | `download:export` | `{filename, data}` | `{ok, filename}` (host-side `downloadFile`) |
 | `shortcuts:register` / `shortcuts:unregister` | `{automationId}` / `{id}` | shortcut id |
 
-Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage({type:'PLUGIN_MESSAGE', ...})`. No other `window.parent.*` access, no `window.ea`, no `window.top` (enforced by static check 10). `templates:list`/`templates:instantiate` are additions over the plan's Appendix H list to let the iframe show host templates without duplicating folder logic.
+Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage({type:'PLUGIN_MESSAGE', ...})`. No other `window.parent.*` access, no `window.ea`, no `window.top` (enforced by static check 10). The iframe UI never navigates its own document: no `location` access, no `hashchange`, no fragment `<a href="#…">` (enforced by static check 11, `test/e2e_node/router-nav.test.js` and real E2E step 19); navigation is an internal route state held by `router.js`. `templates:list`/`templates:instantiate` are additions over the plan's Appendix H list to let the iframe show host templates without duplicating folder logic.
 
 ## Module responsibilities
 
@@ -169,7 +170,7 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 | `src/host/24-actions.js` | action registry + per-action execute/preview/describe |
 | `src/host/22-triggers.js`, `23-conditions.js` | registries, matchers, `describe` (EN phrases) |
 | `src/ui/presenter.js` | pure catalog mirror + sentence builder + draft validation (no DOM) |
-| `src/ui/router.js` | hash routing, lifecycle cleanup scoping, dataChanged debounce, error banner |
+| `src/ui/router.js` | internal routing (no URL/location), lifecycle cleanup scoping, dataChanged debounce, error banner |
 | `src/ui/views/*.js` | one view per file; DOM only via `UI.dom.el`/`textContent` |
 
 ## Decisions
@@ -193,7 +194,8 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 
 - **Catalog drift**: `presenter.js` mirrors host registry ids/params/groups; `unit/presenter.test.js` fails if any field or phrase differs from host `describe`. Update both when adding a trigger/condition/action (and re-generate the catalog section in presenter.js).
 - **`UI.dom.el` flattens nested arrays** for children: views rely on it for filter chips arrays; a plain `forEach` previously dropped them.
-- **Router cleanups are scoped**: per-view cleanups are cleared on each render; global cleanups (hashchange, dataChanged debounce) live separately and are cleared on `stop()`. Mixing them removes the hash listener right after start.
+- **Router cleanups are scoped**: per-view cleanups are cleared on each render; global cleanups (dataChanged debounce) live separately and are cleared on `stop()`.
+- **srcdoc iframe + fragment link/hash write navigates the iframe to the app URL** → the app renders inside the plugin page (double sidebar, recursive iframe). Never touch `location` in `src/ui`; nav entries are `<button type="button">` calling the internal router (no-op on the same target). Enforced by static 11, `router-nav.test.js` canary on `location`, and real E2E step 19 (`about:srcdoc`, `#app` present, no `app-root`, single `nav.nav-sidenav`).
 - **Fake DOM `select.options` includes optgroup options**; real browsers do, a naive fake did not — keep the getter in `test/e2e_node/_helpers.js` when extending views.
 - **Home import report survives reload** because it is stored in view state (`state.importReport`); rendering it only inside the handler loses it after the list reloads.
 - **Run result messages do not auto-refresh the view** (refresh re-renders and would wipe the status line); the list updates on the next reload/dataChanged.
@@ -210,7 +212,7 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 ```bash
 cd sp-automations
 ./build.sh                      # dist/plugin.js, dist/index.html, dist/sp-automations.zip
-./test/run_tests.sh             # 438 scenarios: 403 unit + 10 static + 25 e2e_node
+./test/run_tests.sh             # 443 scenarios: 403 unit + 11 static + 29 e2e_node
 ./test/run_tests.sh unit/engine # filter by file substring
 node test/e2e_real/run-e2e.js   # real app E2E (not part of the default suite)
 node test/e2e_real/uninstall-old.js --dry-run   # inspect legacy plugin presence
@@ -235,13 +237,14 @@ Test map:
 | static checks 1–10 | `test/static.test.js` | 10 |
 | UI lifecycle (home/builder/templates/history/diagnostics/router/bundle) | `test/e2e_node/lifecycle.test.js` | 25 |
 | real E2E (18 steps + cleanup) | `test/e2e_real/run-e2e.js` | 18 |
+| routing regression (no location, buttons, no-op) | `test/e2e_node/router-nav.test.js` | 4 |
 | legacy uninstall (separate, confirmed) | `test/e2e_real/uninstall-old.js` | 1 |
 
-Static checks: flat ZIP; manifest id and no `tag/`; no external URLs; size budgets (plugin.js ≤350 KB, index.html ≤250 KB, zip ≤400 KB — current ~188/136/325 KB); no `import(`/`require(`; no `eval`/`new Function` and bundles compile; deterministic rebuild; manifest schema (13 hooks, i18n en, sidePanel false); no Italian residue in dist; `window.parent` whitelist.
+Static checks: flat ZIP; manifest id and no `tag/`; no external URLs; size budgets (plugin.js ≤350 KB, index.html ≤250 KB, zip ≤400 KB — current ~192/137/331 KB); no `import(`/`require(`; no `eval`/`new Function` and bundles compile; deterministic rebuild; manifest schema (13 hooks, i18n en, sidePanel false); no Italian residue in dist; `window.parent` whitelist; UI never navigates (no `location`/`hashchange`/fragment href).
 
 ## Status and open items
 
-- Offline suite green: 438/438 scenarios (2026-12-19). Reviewer report in `REVIEW.md` (verdict: approved with changes; all 3 major findings fixed with regression tests).
-- Real E2E executed on 2026-12-19 against Super Productivity 20.4.0 (app open, CDP 9222, Local REST API): **18/18 steps passed**; marker `test/e2e_real/.e2e-passed` (gitignored). The script cleans up test tasks, rules, history and export files; the test counter `sp-automations-e2e` is created by the counter step and reset to 0 at cleanup (delete it in the app if unwanted).
+- Offline suite green: 443/443 scenarios (2026-12-20: 403 unit + 11 static + 29 e2e_node), after the internal-routing fix for the double-sidebar defect. (2026-12-19: 438/438 before the fix.) Reviewer report in `REVIEW.md` (verdict: approved with changes; all 3 major findings fixed with regression tests).
+- Real E2E executed on 2026-12-19 (18/18) and re-run on 2026-12-20 after the internal-routing fix against Super Productivity 20.4.0 (app open, CDP 9222, Local REST API): **19/19 steps passed** including iframe isolation (`about:srcdoc`, no nested app, single sidebar); marker `test/e2e_real/.e2e-passed` (gitignored). The script cleans up test tasks, rules, history and export files; the test counter `sp-automations-e2e` is created by the counter step and reset to 0 at cleanup (delete it in the app if unwanted).
 - Legacy uninstall (`uninstall-old.js`) is **not executed**: it needs the marker plus explicit confirmation (`--yes` or interactive). `sp-lavoro-autotag` is still installed.
 - Backlog F2: experimental flag-gated triggers (`action`-derived, `folder.changed`, `project.created/deleted`, `tag.created/updated`, `tasks.scan`), shortcut default assignment in-app, older `f2` items. F3: webhook (contract in plan Appendix M), nested condition groups, side-panel quick view.

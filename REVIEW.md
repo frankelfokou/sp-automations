@@ -33,3 +33,12 @@ Date: 2026-12-19. Reviewer subagent verdict: **approved with changes** (no block
 - `./test/run_tests.sh` → **438/438** scenarios passed after fixes (403 unit + 10 static + 25 e2e_node).
 - Real E2E `node test/e2e_real/run-e2e.js` → **18/18** steps passed on Super Productivity 20.4.0 (app open, CDP 9222, Local REST API), marker `test/e2e_real/.e2e-passed` written.
 - Legacy plugin `sp-lavoro-auto-tags` uninstall not executed: requires explicit confirmation (`node test/e2e_real/uninstall-old.js`).
+
+
+## Addendum 2026-12-20 — post-approval defect: double left sidebar
+
+- **Symptom**: opening the plugin page showed a second app sidebar inside the plugin content area (app rendered inside the plugin iframe, recursive).
+- **Cause**: the plugin iframe has `srcdoc` with `allow-same-origin`; its base URL is the app's `file:///…/index.html`. The UI router used `<a href="#/…">` nav links and `win.location.hash = …` in `ctx.navigate`, so clicking a nav entry (or any navigation) loaded the app URL with that hash inside the iframe. The previous real E2E run 18/18 did not catch it because the fake DOM does not navigate on anchor click and the real E2E script's `iframeNav` wrote `location.hash` inside the iframe itself while `IFRAME_FIND` matched any document containing "Sp-Automations" (including the nested app).
+- **Fix** (plan `.opencode/plan/PLAN-sp-automations-double-sidebar.md`, agreed with planner): `src/ui/router.js` now keeps internal route state (`navigate` → `applyRoute(parseHash(target))`, no-op on the same normalized target), never reads/writes `location`, no `hashchange` listener; nav entries are `<button type="button">` with `aria-current="page"`; `.spa-nav-link` has a button reset in `ui.css`.
+- **New defenses**: static 11 (no `location`/`hashchange`/fragment href in dist UI), `test/e2e_node/router-nav.test.js` (4 scenarios: throwing `location` canary across all routes, zero anchors, nav button behaviour, no-op), real E2E `IFRAME_FIND` strict (`#app` present, `app-root` absent), `iframeNav` clicks nav buttons, new step 19 asserts `about:srcdoc`, title `Sp-Automations`, no `app-root`/nested plugin iframe, 4 nav buttons, one `nav.nav-sidenav`.
+- **Verification**: offline suite 443/443; real E2E 19/19 on 2026-12-20; live iframe document URL `about:srcdoc`, single sidebar.

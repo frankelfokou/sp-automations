@@ -151,4 +151,16 @@ module.exports = async function (t) {
       if (name === 'index.html') assert.ok(count >= 1, name + ' expected the PLUGIN_MESSAGE post');
     }
   });
+
+  t.test('static 11: plugin UI never navigates its iframe (no location, no hashchange, no fragment href)', () => {
+    const script = indexHtml.match(/<script>([\s\S]*)<\/script>/);
+    assert.ok(script, 'inline script found');
+    const js = script[1];
+    assert.equal(/\blocation\b/.test(js), false, 'index.html script references location');
+    assert.equal(/\bhashchange\b/.test(js), false, 'index.html script listens to hashchange');
+    assert.equal(/href\s*=\s*["']#/.test(indexHtml), false, 'index.html contains a fragment href');
+    assert.equal(/href\s*:\s*["']#/.test(js), false, 'index.html script creates fragment href attributes');
+    // sanity: the router still exists and uses internal navigation
+    assert.ok(/\bnavigate\s*:/.test(js), 'router navigate handler present');
+  });
 };
