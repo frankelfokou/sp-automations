@@ -139,7 +139,7 @@ node test/e2e_real/uninstall-old.js
 
 ## Troubleshooting
 
-- **The plugin does not appear after install**: make sure the ZIP is flat (`manifest.json` at the root), enable the toggle on the plugin row, and reload the app.
+- **The plugin does not appear after install**: make sure the ZIP is flat (`manifest.json` at the root), enable the toggle on the plugin row, and reload the app. On macOS the app may not be allowed to read `~/Documents`/`~/Downloads`; copy the ZIP to `/tmp` and install from there.
 - **Folders are not listed**: folders come from the app's menu tree; click **Reload folders** in Diagnostics after changes. If the app's data cannot be read, a banner appears instead of an empty list.
 - **An automation does not fire**: check it is enabled (toggle), check conditions with **Dry run** on a matching task, and inspect **History** for errors or `no snapshot` (delete triggers need the task to have been seen while the app was open).
 - **Template fails to load**: the folder it references is missing; create it or edit the folder picker in the builder.
