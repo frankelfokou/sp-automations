@@ -200,18 +200,33 @@ async function iframeClick(cdp, label, selectorHint) {
 const NAV_LABELS = { home: 'Automations', templates: 'Templates', history: 'History', diagnostics: 'Diagnostics' };
 
 // Navigation goes through the UI nav buttons; the iframe document is never navigated.
+const NAV_LABELS = { home: 'Automations', templates: 'Templates', history: 'History', diagnostics: 'Diagnostics' };
+
 async function iframeNav(cdp, hash) {
   const route = String(hash || '').replace(/^#\/?/, '').replace(/\/$/, '');
   const label = NAV_LABELS[route];
   if (!label) throw new Error('iframeNav: unsupported route ' + hash + ' (only top-level nav buttons exist)');
-  const ok = await iframeEval(cdp, `
-    const btn = [...doc.querySelectorAll('button.spa-nav-link')].find((b) => (b.textContent || '').trim() === ${JSON.stringify(label)});
-    if (!btn) return false;
-    btn.click();
-    return true;
-  `);
-  if (!ok) throw new Error('iframeNav: nav button not found: ' + label);
-  await sleep(600);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const ok = await iframeEval(cdp, `
+      const btn = [...doc.querySelectorAll('button.spa-nav-link')].find((b) => (b.textContent || '').trim() === ${JSON.stringify(label)});
+      if (!btn) return false;
+      btn.click();
+      return true;
+    `);
+    if (ok) {
+      await sleep(600);
+      return;
+    }
+    // The plugin view may have been closed by a reload; reopen from the app menu.
+    await cdp.evalJs(`(() => {
+      const item = [...document.querySelectorAll('.nav-link')].find((e) => /Sp-Automations/.test((e.textContent || '').trim()));
+      if (item && location.hash !== '#/plugins/${PLUGIN_ID}/index') item.click();
+      return true;
+    })()`);
+    await sleep(800);
+  }
+  const state = await cdp.evalJs(`(() => ({hash: location.hash, iframes: [...document.querySelectorAll('iframe')].map((f) => f.getAttribute('data-plugin-id'))}))()`);
+  throw new Error('iframeNav: nav button not found: ' + label + ' (state=' + JSON.stringify(state) + ')');
 }
 
 async function iframeSetInput(cdp, ariaLabel, value) {
