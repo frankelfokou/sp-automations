@@ -109,7 +109,12 @@ async function connectCdp() {
   }
   const targets = list.filter((t) => t.type === 'page');
   if (!targets.length) throw new Error('no page target on CDP');
-  const ws = new WebSocket(targets[0].webSocketDebuggerUrl);
+  // A docked DevTools frontend is also a page target: never drive that by mistake.
+  const appTarget =
+    targets.find((t) => t.url && (/^file:/.test(t.url) || /super.?productivity/i.test(t.title || ''))) ||
+    targets.find((t) => t.url && !/^devtools:/.test(t.url)) ||
+    targets[0];
+  const ws = new WebSocket(appTarget.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     ws.addEventListener('open', resolve, { once: true });
     ws.addEventListener('error', () => reject(new Error('CDP websocket failed')), { once: true });

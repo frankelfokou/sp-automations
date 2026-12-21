@@ -206,6 +206,7 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 - **Rate-limit tests use a fixed clock**; `runTimes` keyed by rule id, 60 s window, 3 violations auto-disable. Global limit test hits 60 runs × 2 rules = 120 then blocks.
 - **gitleaks runs on commit**: no secrets in plugin/test strings; `sp-api` token is never printed by scripts.
 - **macOS: install the ZIP from `/tmp`, not from `~/Documents`** — macOS TCC blocks the app from reading `~/Documents` (and `~/Downloads`), so `sp-plugin-install.py <zip in Documents>` sets the file input but no install dialog appears; `cp dist/sp-automations.zip /tmp/sp-automations.zip` then install from `/tmp` (verified on Mac 2026-12-20).
+- **CDP can expose a docked DevTools page target**: select the target whose URL is `file:`/title is Super Productivity, not the first `type:'page'` (fixed in `test/e2e_real/*.js`).
 - **Real E2E preconditions**: app open with `--remote-debugging-port=9222`, single page target, Community tab of Settings → Plugins open, Local REST API enabled on this machine, `sp-api` working; app closed or no REST → script exits 2 before touching anything.
 - **Real E2E cleanup**: test tasks are deleted; test counter `sp-automations-e2e` is reported (cannot be deleted through REST; remove in app if unwanted); user rules are not restored automatically beyond the script's own import steps.
 - **Old plugin stays installed** until `node test/e2e_real/uninstall-old.js` is run with `--yes` or confirmation and the `.e2e-passed` marker exists.
