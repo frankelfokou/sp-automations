@@ -160,6 +160,7 @@ const suite = async function (t) {
     const e = await makeEnv({ synced: savedWith([makeRule()]) });
     try {
       const toggle = H.findAll(e.root, (n) => n.tagName === 'INPUT' && (n.getAttribute('aria-label') || '').startsWith('Toggle automation'))[0];
+      if (!toggle) throw new Error('DBG toggle missing, text=' + e.text().slice(0, 300));
       H.toggle(toggle, false);
       await settle();
       assert.equal(JSON.parse(e.api.synced.rules).rules[0].isEnabled, false);

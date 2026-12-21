@@ -29,6 +29,8 @@
         self.alive = false;
         self.stopPoll();
       });
+      UI.dom.clear(rootEl);
+      rootEl.appendChild(UI.shared.skeleton(ctx.doc, 3));
       var list = await ctx.client.sendCommand('automations:get', {});
       this.automations = (list && list.automations) || [];
       await this.load();

@@ -20,6 +20,8 @@
       this.alive = true;
       var self = this;
       ctx.addCleanup(function () { self.alive = false; });
+      UI.dom.clear(rootEl);
+      rootEl.appendChild(UI.shared.skeleton(ctx.doc, 3));
       await this.load();
       this.render();
     },
@@ -157,9 +159,13 @@
         'aria-label': t('home.toggle') + ': ' + rule.name,
       });
       toggle.addEventListener('change', function () {
-        self.ctx.client.sendCommand('automations:toggle', { id: rule.id, isEnabled: toggle.checked }).then(function () {
-          return self.reload();
-        }).catch(function (e) {
+        var previous = rule.isEnabled;
+        rule.isEnabled = toggle.checked;
+        card.classList.toggle('is-paused', !rule.isEnabled);
+        self.ctx.client.sendCommand('automations:toggle', { id: rule.id, isEnabled: rule.isEnabled }).catch(function (e) {
+          rule.isEnabled = previous;
+          toggle.checked = previous;
+          card.classList.toggle('is-paused', !previous);
           self.ctx.showError(t('errors.commandFailed', { message: UI.shared.errorText(e) }));
         });
       });

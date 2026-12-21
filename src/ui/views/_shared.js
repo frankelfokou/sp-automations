@@ -6,6 +6,17 @@
 
   var shared = {};
 
+  // Shown immediately on first mount so the layout does not jump when host
+  // commands resolve. Host commands are fast; this keeps the perceived load smooth.
+  shared.skeleton = function (doc, count) {
+    var box = UI.dom.el(doc, 'div', { className: 'spa-skeleton', role: 'status', 'aria-label': UI.t('common.loading') });
+    for (var i = 0; i < (count || 3); i++) {
+      box.appendChild(UI.dom.el(doc, 'div', { className: 'spa-skeleton-card' }));
+    }
+    box.appendChild(UI.dom.el(doc, 'div', { className: 'spa-skeleton-line is-short' }));
+    return box;
+  };
+
   shared.errorText = function (e) {
     return e && e.message ? e.message : String(e);
   };
@@ -87,8 +98,30 @@
     return UI.dom.el(doc, tag, attrs, children);
   };
 
+  // Material Symbols ligatures are drawn by CSS (:before), so button.textContent
+  // stays exactly the label used by tests and screen readers.
+  var BUTTON_ICONS = {
+    'New automation': 'spa-icon-new',
+    'Import / Export': 'spa-icon-import',
+    Templates: 'spa-icon-templates',
+    Edit: 'spa-icon-edit',
+    Duplicate: 'spa-icon-duplicate',
+    'Run now': 'spa-icon-run',
+    'Dry run': 'spa-icon-dry',
+    Export: 'spa-icon-export',
+    Delete: 'spa-icon-delete',
+    Save: 'spa-icon-save',
+    Cancel: 'spa-icon-cancel',
+    'Clear history': 'spa-icon-clear',
+    'Run again': 'spa-icon-again',
+    'Reload folders': 'spa-icon-reload',
+  };
+
   shared.button = function (doc, label, onClick, extra) {
-    return shared.el(doc, 'button', Object.assign({ type: 'button', className: 'spa-btn', text: label, onClick: onClick }, extra || {}));
+    var cfg = Object.assign({ type: 'button', className: 'spa-btn', text: label, onClick: onClick }, extra || {});
+    var icon = BUTTON_ICONS[label];
+    if (icon && (cfg.className || '').indexOf(icon) === -1) cfg.className += ' ' + icon;
+    return shared.el(doc, 'button', cfg);
   };
 
   shared.fieldLabel = function (doc, text, control) {

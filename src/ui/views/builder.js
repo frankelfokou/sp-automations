@@ -29,6 +29,8 @@
       this.confirmIrreversible = false;
       var self = this;
       ctx.addCleanup(function () { self.alive = false; });
+      UI.dom.clear(rootEl);
+      rootEl.appendChild(UI.shared.skeleton(ctx.doc, 2));
 
       var list = await ctx.client.sendCommand('automations:get', {});
       this.automations = (list && list.automations) || [];

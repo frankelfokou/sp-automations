@@ -19,6 +19,8 @@
       this.alive = true;
       var self = this;
       ctx.addCleanup(function () { self.alive = false; });
+      UI.dom.clear(rootEl);
+      rootEl.appendChild(UI.shared.skeleton(ctx.doc, 3));
       var res = await ctx.client.sendCommand('templates:list', {});
       if (!this.alive) return;
       this.render((res && res.templates) || []);
