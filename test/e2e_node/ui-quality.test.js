@@ -97,6 +97,8 @@ module.exports = async function (t) {
       assert.ok(alpha, 'Alpha tag option');
       assert.ok((alpha.getAttribute('style') || '').includes('#ab47bc'));
       assert.equal(H.textOf(alpha).includes('work'), true, 'Material icon ligature');
+      assert.equal(H.findAll(alpha, (n) => (n.className || '').includes('spa-tag-icon')).length, 1);
+      assert.equal(H.findAll(alpha, (n) => (n.className || '').includes('spa-tag-dot')).length, 0);
       const beta = options.find((o) => H.textOf(o).includes('Beta'));
       assert.ok((beta.getAttribute('style') || '').includes('var(--text-color-muted)'));
       const box = H.findAll(alpha, (n) => n.tagName === 'INPUT' && n.getAttribute('type') === 'checkbox')[0];
@@ -133,5 +135,35 @@ module.exports = async function (t) {
     assert.ok(css.includes('optgroup'));
     assert.ok(css.includes('--radius-lg'));
     assert.ok(css.includes('--whiteframe-shadow-1dp'));
+  });
+
+  t.test('ui quality: a tag referenced by title resolves to its colored entry once', async () => {
+    const refRule = {
+      id: 'r_ref00001', name: 'Ref rule', isEnabled: true,
+      trigger: { type: 'task.created', params: { scope: 'any' } },
+      conditions: { combinator: 'all', items: [] },
+      actions: [{ type: 'task.addTags', params: { tagIds: ['Alpha'], createIfMissing: true } }],
+      options: { onError: 'continue', maxPerMinute: 20 },
+      meta: { createdAt: 1, updatedAt: 1, runCount: 0, lastRunAt: 0, lastOutcome: 'nomatch', errorCount: 0 },
+    };
+    const e = await makeEnv({
+      synced: { rules: JSON.stringify({ schemaVersion: 2, rules: [refRule] }) },
+      tags: [{ id: 't_alpha', title: 'Alpha', color: '#ab47bc', icon: 'work' }],
+    });
+    try {
+      await e.nav('#/builder/r_ref00001');
+      const options = H.findAll(e.root, (n) => (n.className || '').includes('spa-tag-option'));
+      assert.equal(options.length, 1, 'no duplicate tag row');
+      const option = options[0];
+      assert.ok((option.getAttribute('style') || '').includes('#ab47bc'));
+      assert.equal(H.textOf(option).includes('work'), true);
+      const box = H.findAll(option, (n) => n.tagName === 'INPUT' && n.getAttribute('type') === 'checkbox')[0];
+      assert.equal(box.checked, true, 'title reference marks the tag selected');
+      H.toggle(box, false);
+      await settle(2);
+      assert.ok(e.text().includes('set tags to: (none)') || e.text().includes('add tags: '));
+    } finally {
+      await e.destroy();
+    }
   });
 };

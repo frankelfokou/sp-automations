@@ -147,9 +147,9 @@
     var style = '--tag-color:' + (safeColor || 'var(--text-color-muted)');
     var box = UI.shared.checkbox(doc, !!checked, onChange);
     box.className = 'spa-check';
-    var parts = [box];
-    if (safeColor) parts.push(shared.el(doc, 'span', { className: 'spa-tag-dot', style: style }));
-    if (tag.icon) parts.push(shared.el(doc, 'span', { className: 'spa-tag-icon material-icons', text: tag.icon }));
+    // Every tag gets its own symbol: the app's icon when present, the generic
+    // label icon otherwise. The tag color tints the symbol instead of a plain dot.
+    var parts = [box, shared.el(doc, 'span', { className: 'spa-tag-icon material-icons', text: tag.icon || 'label', style: style })];
     parts.push(shared.el(doc, 'span', { className: 'spa-tag-name', text: tag.title || tag.id }));
     return shared.el(doc, 'label', { className: 'spa-tag-option', style: style, title: tag.title || tag.id }, parts);
   };

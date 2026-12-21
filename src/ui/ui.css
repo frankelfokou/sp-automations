@@ -259,8 +259,8 @@
   color: var(--text-color-most-intense);
 }
 .spa-tag-option .spa-check { width: 16px; height: 16px; min-width: 16px; accent-color: var(--tag-color); }
-.spa-tag-dot { width: 10px; height: 10px; min-width: 10px; border-radius: 50%; background: var(--tag-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tag-color) 25%, transparent); }
-.spa-tag-icon { font-family: 'Material Symbols Outlined'; font-size: 18px; line-height: 1; opacity: 0.85; }
+.spa-tag-icon { font-family: 'Material Symbols Outlined'; font-size: 18px; line-height: 1; color: var(--tag-color); }
+.spa-tag-option:has(input:checked) .spa-tag-icon { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--tag-color) 55%, transparent)); }
 .spa-tag-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Native select: keep real semantics, round the control and calm the popup. */

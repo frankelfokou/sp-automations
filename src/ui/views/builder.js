@@ -327,16 +327,25 @@
       if (key === 'tagIds' && desc.type === 'string[]') {
         var tagBox = el(doc, 'div', { className: 'spa-checks spa-tag-picker' });
         var known = (lookups.tags || []).map(function (tg) { return { id: tg.id, title: tg.title || tg.id, color: tg.color, icon: tg.icon }; });
-        var selected = Array.isArray(value) ? value.slice() : [];
-        selected.forEach(function (id) {
+        var selectedRefs = Array.isArray(value) ? value.slice() : [];
+        // A rule can reference a tag by title (templates do); resolve it to the
+        // real tag so the picker shows one entry with the tag's own color/icon.
+        function resolveTag(ref) {
+          var lower = String(ref).toLowerCase();
+          for (var i = 0; i < known.length; i++) {
+            if (known[i].id === ref || String(known[i].title).toLowerCase() === lower) return known[i].id;
+          }
+          return ref;
+        }
+        var selectedIds = selectedRefs.map(resolveTag);
+        selectedIds.forEach(function (id) {
           if (!known.some(function (k) { return k.id === id; })) known.push({ id: id, title: id });
         });
         known.forEach(function (tg) {
-          tagBox.appendChild(UI.shared.tagCheckbox(doc, tg, selected.indexOf(tg.id) !== -1, function (checked) {
-            var cur = Array.isArray(params[key]) ? params[key].slice() : [];
-            if (checked) { if (cur.indexOf(tg.id) === -1) cur.push(tg.id); }
-            else cur = cur.filter(function (x) { return x !== tg.id; });
-            update(cur, false);
+          tagBox.appendChild(UI.shared.tagCheckbox(doc, tg, selectedIds.indexOf(tg.id) !== -1, function (checked) {
+            if (checked) { if (selectedIds.indexOf(tg.id) === -1) selectedIds.push(tg.id); }
+            else selectedIds = selectedIds.filter(function (x) { return x !== tg.id; });
+            update(selectedIds.slice(), false);
           }));
         });
         control = tagBox;
