@@ -144,10 +144,11 @@
   // color) and its Material Symbols icon. Values stay textContent for tests/a11y.
   shared.tagCheckbox = function (doc, tag, checked, onChange) {
     var safeColor = typeof tag.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(tag.color) ? tag.color : null;
-    var style = '--tag-color:' + (safeColor || 'var(--c-primary)');
+    var style = '--tag-color:' + (safeColor || 'var(--text-color-muted)');
     var box = UI.shared.checkbox(doc, !!checked, onChange);
     box.className = 'spa-check';
-    var parts = [box, shared.el(doc, 'span', { className: 'spa-tag-dot', style: style })];
+    var parts = [box];
+    if (safeColor) parts.push(shared.el(doc, 'span', { className: 'spa-tag-dot', style: style }));
     if (tag.icon) parts.push(shared.el(doc, 'span', { className: 'spa-tag-icon material-icons', text: tag.icon }));
     parts.push(shared.el(doc, 'span', { className: 'spa-tag-name', text: tag.title || tag.id }));
     return shared.el(doc, 'label', { className: 'spa-tag-option', style: style, title: tag.title || tag.id }, parts);

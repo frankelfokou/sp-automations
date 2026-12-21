@@ -98,7 +98,7 @@ module.exports = async function (t) {
       assert.ok((alpha.getAttribute('style') || '').includes('#ab47bc'));
       assert.equal(H.textOf(alpha).includes('work'), true, 'Material icon ligature');
       const beta = options.find((o) => H.textOf(o).includes('Beta'));
-      assert.ok((beta.getAttribute('style') || '').includes('var(--c-primary)'));
+      assert.ok((beta.getAttribute('style') || '').includes('var(--text-color-muted)'));
       const box = H.findAll(alpha, (n) => n.tagName === 'INPUT' && n.getAttribute('type') === 'checkbox')[0];
       assert.ok(box, 'checkbox still present');
       H.toggle(box, true);
@@ -120,7 +120,7 @@ module.exports = async function (t) {
       await settle(2);
       const option = H.findAll(e.root, (n) => (n.className || '').includes('spa-tag-option'))[0];
       assert.ok(option);
-      assert.ok((option.getAttribute('style') || '').includes('var(--c-primary)'));
+      assert.ok((option.getAttribute('style') || '').includes('var(--text-color-muted)'));
       assert.equal((option.getAttribute('style') || '').includes('javascript'), false);
     } finally {
       await e.destroy();
