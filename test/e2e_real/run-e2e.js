@@ -197,8 +197,6 @@ async function iframeClick(cdp, label, selectorHint) {
   await sleep(300);
 }
 
-const NAV_LABELS = { home: 'Automations', templates: 'Templates', history: 'History', diagnostics: 'Diagnostics' };
-
 // Navigation goes through the UI nav buttons; the iframe document is never navigated.
 const NAV_LABELS = { home: 'Automations', templates: 'Templates', history: 'History', diagnostics: 'Diagnostics' };
 
