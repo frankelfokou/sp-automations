@@ -45,6 +45,7 @@ sp-automations/
 │   ├── e2e_node/_helpers.js       fake DOM + bridge
 │   ├── e2e_node/lifecycle.test.js 25 lifecycle scenarios (headless views + built bundle sandbox)
 │   ├── e2e_node/router-nav.test.js 4 routing regression scenarios (no location, buttons, no-op)
+│   ├── e2e_node/ui-quality.test.js 4 UI quality scenarios (theme tokens, skeleton, CSS icons, optimistic toggle)
 │   └── e2e_real/
 │       ├── run-e2e.js             19 real steps + cleanup (requires running app, CDP 9222, sp-api)
 │       └── uninstall-old.js       removes legacy sp-lavoro-auto-tags, explicit confirmation only
@@ -177,6 +178,7 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 
 | Decision | Motivation | Alternative discarded |
 | No header button: the plugin is opened from the automatic app menu entry only | one click target, no duplicate icon in the header toolbar (header is for frequent actions and counters) | header button (`registerHeaderButton` with `auto_awesome`) removed on 2026-12-20 |
+| Native look via host theme tokens + CSS-only Material Symbols + skeleton + optimistic toggle | the host injects its UI kit and theme tokens into the iframe; copying them gives native look and removes layout jumps; optimistic toggle avoids a full re-render | hand-rolled palette/fonts and full reload after every control (slower, visually foreign) |
 | --- | --- | --- |
 | Host-side engine + iframe GUI via `PLUGIN_MESSAGE` | hooks/timers/downloads/shortcuts only in host; iframe only renders and sends commands | running engine in iframe (no access to host hooks, downloadFile, shortcuts) |
 | UI catalog mirrored in `presenter.js` as pure data | iframe cannot import host modules; tests compare it entry by entry against host registries | shipping host registries to the iframe (bundles validation/actions, duplication anyway) |
@@ -214,7 +216,7 @@ Iframe API rules: only `window.PluginAPI` methods and `window.parent.postMessage
 ```bash
 cd sp-automations
 ./build.sh                      # dist/plugin.js, dist/index.html, dist/sp-automations.zip
-./test/run_tests.sh             # 443 scenarios: 403 unit + 11 static + 29 e2e_node
+./test/run_tests.sh             # 447 scenarios: 403 unit + 11 static + 33 e2e_node
 ./test/run_tests.sh unit/engine # filter by file substring
 node test/e2e_real/run-e2e.js   # real app E2E (not part of the default suite)
 node test/e2e_real/uninstall-old.js --dry-run   # inspect legacy plugin presence
@@ -240,13 +242,14 @@ Test map:
 | UI lifecycle (home/builder/templates/history/diagnostics/router/bundle) | `test/e2e_node/lifecycle.test.js` | 25 |
 | real E2E (18 steps + cleanup) | `test/e2e_real/run-e2e.js` | 18 |
 | routing regression (no location, buttons, no-op) | `test/e2e_node/router-nav.test.js` | 4 |
+| UI quality (theme tokens, skeleton, CSS icons, optimistic toggle) | `test/e2e_node/ui-quality.test.js` | 4 |
 | legacy uninstall (separate, confirmed) | `test/e2e_real/uninstall-old.js` | 1 |
 
 Static checks: flat ZIP; manifest id and no `tag/`; no external URLs; size budgets (plugin.js ≤350 KB, index.html ≤250 KB, zip ≤400 KB — current ~192/137/331 KB); no `import(`/`require(`; no `eval`/`new Function` and bundles compile; deterministic rebuild; manifest schema (13 hooks, i18n en, sidePanel false); no Italian residue in dist; `window.parent` whitelist; UI never navigates (no `location`/`hashchange`/fragment href).
 
 ## Status and open items
 
-- Offline suite green: 443/443 scenarios (2026-12-20: 403 unit + 11 static + 29 e2e_node), after the internal-routing fix for the double-sidebar defect. (2026-12-19: 438/438 before the fix.) Reviewer report in `REVIEW.md` (verdict: approved with changes; all 3 major findings fixed with regression tests).
+- Offline suite green: 447/447 scenarios (2026-12-21: 403 unit + 11 static + 33 e2e_node), after the native/fluid UI pass. (2026-12-20: 443/443 after the double-sidebar fix.) Reviewer report in `REVIEW.md` (verdict: approved with changes; all 3 major findings fixed with regression tests).
 - Real E2E executed on 2026-12-19 (18/18) and re-run on 2026-12-20 after the internal-routing fix against Super Productivity 20.4.0 (app open, CDP 9222, Local REST API): **19/19 steps passed** including iframe isolation (`about:srcdoc`, no nested app, single sidebar); marker `test/e2e_real/.e2e-passed` (gitignored). The script cleans up test tasks, rules, history and export files; the test counter `sp-automations-e2e` is created by the counter step and reset to 0 at cleanup (delete it in the app if unwanted).
 - Legacy uninstall (`uninstall-old.js`) is **not executed**: it needs the marker plus explicit confirmation (`--yes` or interactive). `sp-lavoro-autotag` is still installed.
 - Backlog F2: experimental flag-gated triggers (`action`-derived, `folder.changed`, `project.created/deleted`, `tag.created/updated`, `tasks.scan`), shortcut default assignment in-app, older `f2` items. F3: webhook (contract in plan Appendix M), nested condition groups, side-panel quick view.

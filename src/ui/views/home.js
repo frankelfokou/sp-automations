@@ -161,11 +161,11 @@
       toggle.addEventListener('change', function () {
         var previous = rule.isEnabled;
         rule.isEnabled = toggle.checked;
-        card.classList.toggle('is-paused', !rule.isEnabled);
+        UI.dom.toggleClass(card, 'is-paused', !rule.isEnabled);
         self.ctx.client.sendCommand('automations:toggle', { id: rule.id, isEnabled: rule.isEnabled }).catch(function (e) {
           rule.isEnabled = previous;
           toggle.checked = previous;
-          card.classList.toggle('is-paused', !previous);
+          UI.dom.toggleClass(card, 'is-paused', !previous);
           self.ctx.showError(t('errors.commandFailed', { message: UI.shared.errorText(e) }));
         });
       });

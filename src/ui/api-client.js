@@ -135,5 +135,13 @@
     clear: function (node) {
       while (node && node.firstChild) node.removeChild(node.firstChild);
     },
+    toggleClass: function (node, name, on) {
+      if (!node) return;
+      var parts = String(node.className || '').split(/\s+/).filter(Boolean);
+      var at = parts.indexOf(name);
+      if (on && at === -1) parts.push(name);
+      if (!on && at !== -1) parts.splice(at, 1);
+      node.className = parts.join(' ');
+    },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
