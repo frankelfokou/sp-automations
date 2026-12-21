@@ -76,4 +76,62 @@ module.exports = async function (t) {
       await e.destroy();
     }
   });
+
+  t.test('ui quality: tag options use the tag color and Material icon', async () => {
+    const e = await makeEnv({
+      tags: [
+        { id: 't_alpha', title: 'Alpha', color: '#ab47bc', icon: 'work' },
+        { id: 't_beta', title: 'Beta', color: null, icon: 'label' },
+      ],
+    });
+    try {
+      await e.nav('#/builder/new');
+      const addSelect = H.findAll(e.root, (n) => n.tagName === 'SELECT' && Array.from(n.options || []).some((o) => o.value === 'task.addTags'))[0];
+      H.change(addSelect, 'task.addTags');
+      await settle(2);
+      H.click(H.findButton(e.root, 'Add action'));
+      await settle(2);
+      const options = H.findAll(e.root, (n) => (n.className || '').includes('spa-tag-option'));
+      assert.equal(options.length, 2);
+      const alpha = options.find((o) => H.textOf(o).includes('Alpha'));
+      assert.ok(alpha, 'Alpha tag option');
+      assert.ok((alpha.getAttribute('style') || '').includes('#ab47bc'));
+      assert.equal(H.textOf(alpha).includes('work'), true, 'Material icon ligature');
+      const beta = options.find((o) => H.textOf(o).includes('Beta'));
+      assert.ok((beta.getAttribute('style') || '').includes('var(--c-primary)'));
+      const box = H.findAll(alpha, (n) => n.tagName === 'INPUT' && n.getAttribute('type') === 'checkbox')[0];
+      assert.ok(box, 'checkbox still present');
+      H.toggle(box, true);
+      await settle(2);
+      assert.ok(e.text().includes('add tags: Alpha'));
+    } finally {
+      await e.destroy();
+    }
+  });
+
+  t.test('ui quality: unsafe tag colors are replaced by the theme token', async () => {
+    const e = await makeEnv({ tags: [{ id: 't_x', title: 'Unsafe', color: 'url(javascript:alert(1))', icon: 'warning' }] });
+    try {
+      await e.nav('#/builder/new');
+      const addSelect = H.findAll(e.root, (n) => n.tagName === 'SELECT' && Array.from(n.options || []).some((o) => o.value === 'task.addTags'))[0];
+      H.change(addSelect, 'task.addTags');
+      await settle(2);
+      H.click(H.findButton(e.root, 'Add action'));
+      await settle(2);
+      const option = H.findAll(e.root, (n) => (n.className || '').includes('spa-tag-option'))[0];
+      assert.ok(option);
+      assert.ok((option.getAttribute('style') || '').includes('var(--c-primary)'));
+      assert.equal((option.getAttribute('style') || '').includes('javascript'), false);
+    } finally {
+      await e.destroy();
+    }
+  });
+
+  t.test('ui quality: native selects get rounded native styling and calm popups', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'ui', 'ui.css'), 'utf8');
+    assert.ok(css.includes('.spa-input:is(select)'));
+    assert.ok(css.includes('optgroup'));
+    assert.ok(css.includes('--radius-lg'));
+    assert.ok(css.includes('--whiteframe-shadow-1dp'));
+  });
 };

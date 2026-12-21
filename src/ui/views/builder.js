@@ -325,20 +325,19 @@
       }
 
       if (key === 'tagIds' && desc.type === 'string[]') {
-        var tagBox = el(doc, 'div', { className: 'spa-checks' });
+        var tagBox = el(doc, 'div', { className: 'spa-checks spa-tag-picker' });
         var known = (lookups.tags || []).map(function (tg) { return { id: tg.id, title: tg.title || tg.id }; });
         var selected = Array.isArray(value) ? value.slice() : [];
         selected.forEach(function (id) {
           if (!known.some(function (k) { return k.id === id; })) known.push({ id: id, title: id });
         });
         known.forEach(function (tg) {
-          var cb = UI.shared.checkbox(doc, selected.indexOf(tg.id) !== -1, function (checked) {
+          tagBox.appendChild(UI.shared.tagCheckbox(doc, tg, selected.indexOf(tg.id) !== -1, function (checked) {
             var cur = Array.isArray(params[key]) ? params[key].slice() : [];
             if (checked) { if (cur.indexOf(tg.id) === -1) cur.push(tg.id); }
             else cur = cur.filter(function (x) { return x !== tg.id; });
             update(cur, false);
-          }, tg.title);
-          tagBox.appendChild(cb);
+          }));
         });
         control = tagBox;
       } else if (key === 'projectId' && desc.type === 'string') {
