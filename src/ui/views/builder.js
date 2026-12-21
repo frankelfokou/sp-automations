@@ -326,7 +326,7 @@
 
       if (key === 'tagIds' && desc.type === 'string[]') {
         var tagBox = el(doc, 'div', { className: 'spa-checks spa-tag-picker' });
-        var known = (lookups.tags || []).map(function (tg) { return { id: tg.id, title: tg.title || tg.id }; });
+        var known = (lookups.tags || []).map(function (tg) { return { id: tg.id, title: tg.title || tg.id, color: tg.color, icon: tg.icon }; });
         var selected = Array.isArray(value) ? value.slice() : [];
         selected.forEach(function (id) {
           if (!known.some(function (k) { return k.id === id; })) known.push({ id: id, title: id });

@@ -46,7 +46,7 @@ Visual automations for Super Productivity (app >= 20.4.0): define **When → If 
 | **If** | Conditions checked before acting (evaluated against the task/event) | task title contains / starts with / regex, project is, task is in folder (include subfolders), has tags, estimate/spent, due date, age, weekday, time between, counter value |
 | **Then** | Actions performed in order | add/remove/set tags, move to project/folder, set title/notes/due date/estimate, mark done/reopen/delete, create task or subtask, start/stop tracking, select task, folder bulk tagging/moving, rename tag, project create/open/archive, counters, snack/notify/dialog |
 
-Folders are read from the app's own data (`menuTree`), including nested subfolders. Folder-based triggers and actions accept an **Include subfolders** option.
+Folders are read from the app's own data (`menuTree`), including nested subfolders. Folder-based triggers and actions accept an **Include subfolders** option. Tag pickers show each tag's own color and Material icon.
 
 Variables: action text fields (title, notes, messages, notifications) support `{{task.title}}`, `{{task.notes}}`, `{{task.project.title}}`, `{{task.folder.name}}`, `{{task.dueDay}}`, `{{project.title}}`, `{{today}}`, `{{time}}`, `{{rule.name}}` and similar paths.
 
