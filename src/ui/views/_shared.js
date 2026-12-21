@@ -120,7 +120,7 @@
   shared.button = function (doc, label, onClick, extra) {
     var cfg = Object.assign({ type: 'button', className: 'spa-btn', text: label, onClick: onClick }, extra || {});
     var icon = BUTTON_ICONS[label];
-    if (icon && (cfg.className || '').indexOf(icon) === -1) cfg.className += ' ' + icon;
+    if (icon && (cfg.className || '').indexOf(icon) === -1) cfg.className = String(cfg.className || '') + ' spa-icon ' + icon;
     return shared.el(doc, 'button', cfg);
   };
 
